@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1
 
 - A launch inside a pinned checkout, or in a folder above one, now skips that
   pin for the session by default and loads the installed copy, since the
