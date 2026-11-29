@@ -689,6 +689,20 @@ class Switch(RigCase):
         self.assertEqual(state["current"], {"rigs": [], "added": ["c@n"], "removed": [], "pins": {}})
         self.assertEqual((state["pins"], state["here"]), ([], []))
 
+    def test_switch_05_state_names_the_pins_the_session_is_in_or_above(self):
+        checkouts = {}
+        for name in ("b", "x"):
+            checkouts[name] = self.home / "src" / name
+            (checkouts[name] / ".claude-plugin").mkdir(parents=True)
+            (checkouts[name] / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": name}))
+            self.rig("pin", str(checkouts[name]))
+        here = lambda cwd: json.loads(self.rig("switch", "--state", cwd=cwd).stdout)["here"]
+        self.assertEqual(here(checkouts["b"]), [str(checkouts["b"].resolve())])
+        self.assertEqual(sorted(here(self.home / "src")), sorted(str(c.resolve()) for c in checkouts.values()))
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        self.assertEqual(here(elsewhere), [])
+
     def test_switch_05_state_outside_a_rig_launch(self):
         state = json.loads(self.rig("switch", "--state").stdout)
         self.assertFalse(state["launched"])
@@ -1169,6 +1183,7 @@ class Pins(RigCase):
         status, output = self.rig_tty("claude", cwd=self.home / "src")
         self.assertEqual(status, 0, output)
         self.assertNotIn(ALT_SCREEN.decode(), output)
+        self.assertIn("📌 x  ~/src/x  (just now, not loaded)", output)
 
     def test_pin_08_rig_plugin_loads_from_checkout(self):
         self.rig("pin", str(self.ckout))

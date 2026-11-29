@@ -79,7 +79,7 @@ describe('switch', () => {
 
     expect(world.runs).toEqual([['switch', '--state']])
     expect(world.opened).toEqual(['rig-switch'])
-    expect(world.toasts).toEqual(['📌 rig holds this folder: its checkout loads  ✕'])
+    expect(world.toasts).toEqual(['📌 rig: you\'re in or above its checkout; the checkout loads  ✕'])
 
     const drawn = textOf(await $.ui.render(PANE))
 

@@ -516,8 +516,8 @@ the switch, naming the rigs.
 When the user runs `/rig` naming no rig in a session rig launched at a
 terminal, the system shall open a pane with the picker's graph, set to the
 rigs, plugins, and pins the session loads, toggling them as the picker does,
-with a toast ending in ✕ naming each pin that holds the working directory and
-whether its checkout loads, and `h`, `j`, `k`, and `l` buttons that move its
+with a toast ending in ✕ naming each pin PIN-07 skips that would otherwise
+load and whether its checkout loads, and `h`, `j`, `k`, and `l` buttons that move its
 cursor as the arrow keys move the picker's; it shall record the switch and exit Claude Code on
 `g`, or, when the picks are what the session already loads, close and keep the
 session, and close without a switch on escape or `q`. The pane shall name each

@@ -51,7 +51,7 @@ export type Offer = {
   pin: Pin
   /** The launch's plugins include the pin's plugin. */
   inRig: boolean
-  /** The pin's checkout holds the session's folder. */
+  /** PIN-07: the session starts in the pin's checkout or in a folder above it. */
   here: boolean
   /** PIN-15: in no rig of the launch and installed for none, so the checkout stands in for nothing. */
   alone: boolean
@@ -73,10 +73,10 @@ const unique = <T>(items: Iterable<T>): T[] => [...new Set(items)]
 
 export const nameOf = (pluginId: string): string => pluginId.split('@')[0] ?? pluginId
 
-/** PIN-08: a pin the rigs include loads, unless the launch starts inside it. */
+/** PIN-08: a pin the rigs include loads, unless the launch starts in or above its checkout. */
 export const isLocked = (offer: Offer): boolean => offer.inRig && !offer.here
 
-/** PIN-07..09, PIN-15: selected when the rigs include it or it has no installed copy, unless the launch starts inside it. */
+/** PIN-07..09, PIN-15: selected when the rigs include it or it has no installed copy, unless the launch starts in or above it. */
 export const isSelected = (offer: Offer): boolean => (offer.inRig || offer.alone) && !offer.here
 
 /** Whether the pin's checkout loads under these choices. */
@@ -308,16 +308,16 @@ export function pinStateOf(plan: Plan, pluginId: string, choices: Readonly<Recor
   return plan.sources.has(pluginId) ? 'the installed copy loads' : 'not loaded'
 }
 
-/** The toast for each pin holding the session's folder. */
+/** SWITCH-05, PIN-07: the toast for each pin skipped for starting in or above its checkout, as the launch warns. */
 export function hereNotes(state: State, picks: Picks): string[] {
   const plan = planOf(state, picks)
 
   return plan.offered
-    .filter(offer => offer.here)
+    .filter(offer => offer.here && (offer.inRig || offer.alone))
     .map(offer => {
-      const what = loads(offer, picks.choices) ? 'its checkout loads' : 'the installed copy loads'
+      const pluginId = [...plan.sources.keys()].find(id => nameOf(id) === offer.pin.plugin) ?? offer.pin.plugin
 
-      return `${PIN} ${offer.pin.plugin} holds this folder: ${what}  ✕`
+      return `${PIN} ${offer.pin.plugin}: you're in or above its checkout; ${pinStateOf(plan, pluginId, picks.choices)}  ✕`
     })
 }
 

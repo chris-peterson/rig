@@ -69,7 +69,15 @@ describe('switch-model', () => {
 
     expect(Model.pinStateOf(plan, 'rig@cp', skipped.choices)).toBe('the installed copy loads')
     expect(Model.recorded(STATE, skipped).pins).toEqual({ '/src/rig': false })
-    expect(Model.hereNotes(STATE, skipped)).toEqual(['📌 rig holds this folder: the installed copy loads  ✕'])
+    expect(Model.hereNotes(STATE, skipped)).toEqual(['📌 rig: you\'re in or above its checkout; the installed copy loads  ✕'])
+  })
+
+  test('SWITCH-05, PIN-07: the toast names only the pins the session skips that would otherwise load', () => {
+    const tack = { plugin: 'tack', path: '/src/tack', display: '~/src/tack', age: 'just now' }
+    const above = { ...STATE, pins: [...STATE.pins, tack], here: ['/src/rig', '/src/tack'] }
+
+    expect(Model.hereNotes(above, Model.initialPicks(above))).toEqual([
+      '📌 rig: you\'re in or above its checkout; the checkout loads  ✕'])
   })
 
   test('PIN-15: a pin with no installed copy loads, and can be skipped', () => {

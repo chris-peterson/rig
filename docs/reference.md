@@ -53,7 +53,7 @@ folder, newest first, each with its title.
 | ◐ under a rig | the launch loads part of the rig, after you toggled one of its plugins |
 | ★ before a rig | a default rig here, by `default:` or a rule |
 | 📌 before a plugin | pinned; its checkout loads in place of the installed copy |
-| ❗ before a plugin | pinned, and you're starting inside its checkout |
+| ❗ before a plugin | pinned and loading, and you're starting in or above its checkout |
 
 `base` always loads, so it can't be toggled. `full` holds every other rig's
 plugins, so choosing it takes the others away, and choosing another rig takes

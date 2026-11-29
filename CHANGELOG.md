@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The `/rig` switch pane now treats a session started in a folder above a
+  pinned checkout the way the launch does: it skips the pin by default, and its
+  toast names the pin.
+
 ## 1.0.1
 
 - A launch inside a pinned checkout, or in a folder above one, now skips that

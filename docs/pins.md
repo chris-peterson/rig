@@ -29,8 +29,9 @@ rig: base + web, 9 plugins
 
 A pin follows its plugin: it loads when the launch's rigs include the plugin,
 and stays out when they don't. The picker shows a pin the rigs leave out, not
-loading, so you can bring it in for one launch. A pin whose checkout holds the
-folder you start in loads either way.
+loading, so you can bring it in for one launch. A pin whose checkout you start
+in, or above, is skipped for that launch
+([below](#working-inside-a-pinned-checkout)).
 
 A pin with no installed copy is different. It stands in for nothing, so pinning
 it can only mean loading it: that's a plugin you're writing that no

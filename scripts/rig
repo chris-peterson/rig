@@ -690,7 +690,8 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
     chose = {"added": current.added, "removed": current.removed, "pins": {pin["path"]: load for pin, load in chosen}}
     if AGENT == GROK:
         alone = {offer.pin["path"] for offer in current.offered if offer.alone}
-        print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone),
+        skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
+        print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped),
               f"tool: {tool_name()}", sep="\n", file=sys.stderr)
         names = [p.split("@")[0] for p in plugins] + [pin["plugin"] for pin in loaded]
         return selected, args, {**chose, "enabled": list(dict.fromkeys(names)), "loaded": loaded}
@@ -702,7 +703,8 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
     enabled = [p for p in enabled if p not in left_off]
     stray = [f"turned off in {display(user_settings_file())}: {', '.join(turned_off)}"] if turned_off else []
     alone = {offer.pin["path"] for offer in current.offered if offer.alone}
-    print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone), *stray,
+    skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
+    print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped), *stray,
           *describe_project_off(left_off),
           *auto_mode_server_off(loaded, cwd),
           f"sandbox: {'on' if sandbox_flag else 'off'}", sep="\n", file=sys.stderr)
@@ -968,7 +970,7 @@ def session_picks() -> dict | None:
 
 def switch_state(config: dict | None) -> dict:
     """SWITCH-05: what the switch pane draws: the rigs as the picker shows them, the installed plugins, the pins,
-    the ones holding the working directory, and what this session loads now."""
+    the ones whose checkouts the session starts in or above (PIN-07), and what this session loads now."""
     cwd = Path.cwd()
     rigs = config["rigs"] if config else {}
     installed = sorted(installed_for(cwd), key=str.casefold)
@@ -989,7 +991,7 @@ def switch_state(config: dict | None) -> dict:
         "installed": installed,
         "pins": [{"plugin": pin["plugin"], "path": pin["path"], "display": display(pin["path"]),
                   "age": age(pin["pinned_at"])} for pin in pins],
-        "here": [pin["path"] for pin in pins if cwd.is_relative_to(Path(pin["path"]))],
+        "here": [pin["path"] for pin in pins if pinned_here(pin, cwd)],
         "current": {"rigs": current, "added": added, "removed": removed, "pins": loads},
     }
 
@@ -2059,13 +2061,13 @@ def pin_lines(pins: list[tuple[dict, list[str]]]) -> list[str]:
             for pin, notes in pins]
 
 
-def describe_pins(chosen: list[tuple[dict, bool]], cwd: Path | None = None, alone: set[str] = frozenset()) -> list[str]:
+def describe_pins(chosen: list[tuple[dict, bool]], cwd: Path | None = None, alone: set[str] = frozenset(), skipped: set[str] = frozenset()) -> list[str]:
     """LAUNCH-02, PIN-07, PIN-15: the pins on the launch summary, marking the live checkouts the launch runs in
-    and the ones loading because no copy is installed (`alone`, by checkout)."""
-    live = lambda pin: bool(cwd) and pinned_here(pin, cwd)
-    notes = lambda pin, load: ([f"{LIVE} live checkout"] if live(pin) else []) + \
+    and the ones loading because no copy is installed (`alone`, by checkout), and the ones PIN-07 skipped that
+    would otherwise load (`skipped`, by checkout)."""
+    notes = lambda pin, load: ([f"{LIVE} live checkout"] if cwd and pinned_here(pin, cwd) else []) + \
         (["no installed copy"] if pin["path"] in alone else []) if load else \
-        ["skipped: launched in or above its checkout" if live(pin) else "not loaded"]
+        ["skipped: launched in or above its checkout" if pin["path"] in skipped else "not loaded"]
     return pin_lines([(pin, notes(pin, load)) for pin, load in chosen]) or [f"{PIN} none"]
 
 
