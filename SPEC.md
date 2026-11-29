@@ -296,12 +296,18 @@ When the user runs `rig pins`, the system shall list the pins, indented one
 space, with when each was pinned.
 
 #### `PIN-07`
-When an interactive launch starts inside a pinned checkout, the system shall
-load that pin, and offer it in the picker loading. When a launch loading a pin starts inside
-its checkout or in a folder above it, the system shall mark the pin ❗ in place
-of 📌 in the picker and its legend, warn in the pin's dialog that the session
-runs on the files it edits, and offer to skip the checkout for that launch
-only.
+When a launch starts inside a pinned checkout or in a folder above it, the
+system shall skip that pin for the launch, loading the installed copy where one
+is, and note `skipped` on its line of the launch summary. When such a launch
+opens the picker and a pin it skips would otherwise load, the system shall show
+one warning naming each such pin, where OK, enter, escape, or `g` keeps them
+skipped and `Ignore (use inline version anyway)` loads their checkouts. While a
+pin loads whose checkout the launch starts in or above, the system shall mark it
+❗ in place of 📌 in the picker and its legend, and warn in its dialog that the
+session runs on the files it edits.
+
+> Rationale: a session that loads the checkout it edits runs on half-made
+> changes, so loading it takes the user's say-so.
 
 #### `PIN-08`
 When a launch's rigs include a pinned plugin, the system shall load the pinned
@@ -404,14 +410,13 @@ _Retired 2026-11-24: moved to [TOOL-03](#tool-03). The ID is not reused._
 #### `LAUNCH-05`
 When an interactive launch has arguments and no `--select`, the system shall
 launch without the picker, whatever it has to install or pins to choose, each
-pin loading as the picker would offer it, unless a pin it would load holds the
-working directory or sits inside it: then it shall open the picker first, since
-the session would run on the files it edits. When the picker opens on a launch
-with a plugin to install or a pin to choose, it shall start with its cursor on
-the first pin to choose, else the first plugin to install, and a notice naming
-each: a pin that holds the working directory and whether its checkout loads, a
-pin the rigs leave out that has an installed copy, and the plugins that install
-at launch.
+pin loading as the picker would offer it, unless it skips a pin it would
+otherwise load because the working directory is in or above its checkout: then
+it shall open the picker first, with PIN-07's warning. When the picker opens on
+a launch with a plugin to install or a pin to choose, it shall start with its
+cursor on the first pin to choose, else the first plugin to install, and a
+notice naming each pin the rigs leave out that has an installed copy, and the
+plugins that install at launch.
 
 #### `LAUNCH-06`
 While an interactive launch runs, the system shall stay running until Claude

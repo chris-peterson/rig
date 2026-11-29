@@ -60,7 +60,10 @@ describe('switch-model', () => {
     expect(Model.togglePin(elsewhere, start, 'rig@cp')).toBeNull()
   })
 
-  test('PIN-07, PIN-13: a pin holding the folder loads until skipped', () => {
+  test('PIN-07, PIN-13: a pin holding the folder is skipped unless the session loaded it', () => {
+    const offer = Model.offerFor(Model.planOf(STATE, start), 'rig@cp')
+    expect(offer && [Model.isSelected(offer), Model.loads(offer, {})]).toEqual([false, false])
+
     const skipped = Model.togglePin(STATE, start, 'rig@cp') ?? start
     const plan = Model.planOf(STATE, skipped)
 

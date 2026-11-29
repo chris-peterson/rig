@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A launch inside a pinned checkout, or in a folder above one, now skips that
+  pin for the session by default and loads the installed copy, since the
+  session would otherwise run on the files it edits. The picker shows one
+  warning naming the pin; **Ignore (use inline version anyway)** loads the
+  checkout. `claude -p` and other launches with no one to ask skip it.
 - rig no longer puts a session's rigs on beacon's pane badge at startup, so
   beacon shows its own `project · task` label again. Run `/rig` to see which
   rigs a session has.

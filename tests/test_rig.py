@@ -1121,23 +1121,40 @@ class Pins(RigCase):
         result = self.rig("pin", cwd=self.home)
         self.assertIn("holds no plugin manifest", result.stderr)
 
-    def test_pin_07_pin_holding_cwd_loads_with_a_warning(self):
+    def test_pin_07_pin_holding_cwd_skipped_with_one_warning(self):
         self.rig("pin", str(self.ckout))
         status, output = self.rig_tty("--select", keys=["g"], cwd=self.ckout)
         self.assertEqual(status, 0, output)
-        self.assertIn("you're in or above its checkout, so the", output)
+        self.assertIn("Skipping the checkout you're in", output)
+        self.assertIn("📌 b  ~/src/b  (just now, skipped: launched in or above its checkout)", output)
+        overlay, args = self.launched()
+        self.assertNotIn("--plugin-dir", args)
+        self.assertIs(overlay["enabledPlugins"]["b@m"], True)
+        self.assertIsNone(self.auto_mode_server())
+        self.assertEqual(len(self.pins()), 1)
+
+    def test_pin_07_ignore_loads_the_checkout_anyway(self):
+        self.rig("pin", str(self.ckout))
+        status, output = self.rig_tty("--select", keys=["tab", "enter", "g"], cwd=self.ckout)
+        self.assertEqual(status, 0, output)
         self.assertIn("📌 b  ~/src/b  (just now, ❗ live checkout)", output)
         self.assertEqual(self.launched()[1][:2], ["--plugin-dir", str(self.ckout.resolve())])
-        self.assertEqual(self.auto_mode_server(), "0")
+
+    def test_pin_07_no_one_to_ask_skips_the_checkout(self):
+        self.rig("pin", str(self.ckout))
+        result = self.rig("-p", "hi", cwd=self.ckout)
+        overlay, args = self.launched()
+        self.assertNotIn("--plugin-dir", args)
+        self.assertIs(overlay["enabledPlugins"]["b@m"], True)
+        self.assertIn("📌 b  ~/src/b  (just now, skipped: launched in or above its checkout)", result.stderr)
 
     def test_launch_05_pin_holding_cwd_opens_the_picker(self):
         self.rig("pin", str(self.ckout))
         status, output = self.rig_tty("claude", keys=["g"], cwd=self.ckout)
         self.assertEqual(status, 0, output)
         self.assertIn(ALT_SCREEN.decode(), output)
-        self.assertIn("you're in or above its checkout, so the", output)
-        self.assertIn("📌 b  ~/src/b  (just now, ❗ live checkout)", output)
-        self.assertEqual(self.launched()[1][:2], ["--plugin-dir", str(self.ckout.resolve())])
+        self.assertIn("Skipping the checkout you're in", output)
+        self.assertNotIn("--plugin-dir", self.launched()[1])
 
     def test_launch_05_folder_above_a_loading_pin_opens_the_picker(self):
         self.rig("pin", str(self.ckout))
@@ -1153,16 +1170,6 @@ class Pins(RigCase):
         self.assertEqual(status, 0, output)
         self.assertNotIn(ALT_SCREEN.decode(), output)
 
-    def test_pin_07_pin_holding_cwd_skipped_for_this_launch(self):
-        self.rig("pin", str(self.ckout))
-        status, output = self.rig_tty("--select", keys=["enter", "tab", "tab", "enter", "g"], cwd=self.ckout)
-        self.assertEqual(status, 0, output)
-        overlay, args = self.launched()
-        self.assertNotIn("--plugin-dir", args)
-        self.assertIs(overlay["enabledPlugins"]["b@m"], True)
-        self.assertIsNone(self.auto_mode_server())
-        self.assertEqual(len(self.pins()), 1)
-
     def test_pin_08_rig_plugin_loads_from_checkout(self):
         self.rig("pin", str(self.ckout))
         result = self.rig("-p", "hi")
@@ -1173,14 +1180,21 @@ class Pins(RigCase):
 
     def test_claude_03_pin_holding_cwd_turns_auto_mode_server_off(self):
         self.rig("pin", str(self.ckout))
-        result = self.rig("-p", "hi", cwd=self.ckout)
+        status, output = self.rig_tty("--select", keys=["tab", "enter", "g"], cwd=self.ckout)
+        self.assertEqual(status, 0, output)
         self.assertEqual(self.auto_mode_server(), "0")
-        self.assertIn("auto mode: CLAUDE_CODE_AUTO_MODE_SERVER=0, since b is pinned here", result.stderr)
+        self.assertIn("auto mode: CLAUDE_CODE_AUTO_MODE_SERVER=0, since b is pinned here", output)
 
     def test_claude_03_folder_holding_pin_turns_auto_mode_server_off(self):
         self.rig("pin", str(self.ckout))
-        self.rig("-p", "hi", cwd=self.home / "src")
+        status, output = self.rig_tty("--select", keys=["tab", "enter", "g"], cwd=self.home / "src")
+        self.assertEqual(status, 0, output)
         self.assertEqual(self.auto_mode_server(), "0")
+
+    def test_claude_03_skipped_live_checkout_leaves_auto_mode_server(self):
+        self.rig("pin", str(self.ckout))
+        self.rig("-p", "hi", cwd=self.ckout)
+        self.assertIsNone(self.auto_mode_server())
 
     def test_claude_03_unrelated_folder_leaves_auto_mode_server(self):
         self.rig("pin", str(self.ckout))
@@ -1245,13 +1259,16 @@ class Pins(RigCase):
         self.assertNotIn(ALT_SCREEN.decode(), output)
         self.assertEqual(self.launched()[1][:2], ["--plugin-dir", str(mod.resolve())])
 
-    def test_pin_15_inside_a_pin_with_no_installed_copy_asks_as_pin_07_does(self):
+    def test_pin_15_inside_a_pin_with_no_installed_copy_skips_as_pin_07_does(self):
         mod = self.checkout("mod")
         self.rig("pin", str(mod))
         status, output = self.rig_tty("--select", keys=["g"], cwd=mod)
         self.assertEqual(status, 0, output)
-        self.assertIn("you're in or above its checkout", output)
-        self.assertEqual(self.launched()[1][:2], ["--plugin-dir", str(mod.resolve())])
+        self.assertIn("Skipping the checkout you're in", output)
+        self.assertNotIn("--plugin-dir", self.launched()[1])
+        status, output = self.rig_tty("--select", keys=["tab", "enter", "g"], cwd=mod)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.claude_calls()[-1][2:4], ["--plugin-dir", str(mod.resolve())])
 
     def test_pin_15_offered_loading_and_can_be_skipped(self):
         rig = load_rig()
@@ -2256,7 +2273,8 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         notice, focus = self.rig.confirmation(initial, self.rig.graph_of(columns, self.INSTALLED, pins).rows) \
             if confirm else ("", None)
         self.notice = notice
-        app = self.rig.select_app(plan_for, columns, self.INSTALLED, pins, initial, False, "rig --select", notice, focus)
+        app = self.rig.select_app(plan_for, columns, self.INSTALLED, pins, initial, False, "rig --select", notice, focus,
+                                  confirm)
         self.layout = app.LAYOUT
         return app, app.run_test(size=(110, 30))
 
@@ -2286,11 +2304,17 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         async with running as pilot:
             await pilot.pause()
             self.assertEqual(self.notice.splitlines(), [
-                "❗ here: you're in or above its checkout, so the session runs on the files it edits; its row can skip it for this launch.",
                 "📌 outside isn't in these rigs, so its checkout loads only if you choose it.",
                 "installs at launch: z@m",
                 "Enter on a row changes it; g goes, q cancels."])
             self.assertEqual([n.message for n in app._notifications], [self.notice])
+            self.assertEqual(type(app.screen).__name__, "LiveWarning")
+            details = str(app.screen.query_one("#pin-details").render())
+            self.assertIn("This session skips it:", details)
+            self.assertIn("📌 here  /src/here  the installed copy loads", details)
+            self.assertEqual(app.focused.id, "keep")
+            await pilot.press("enter")
+            await pilot.pause()
             picker = app.query_one("#graph")
             self.assertEqual(self.layout.rows[picker.row], "here@m")
             await pilot.press("enter")
@@ -2298,7 +2322,25 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(type(app.screen).__name__, "PinDialog")
             await pilot.press("escape", "g")
         self.assertEqual(app.return_value[0], ["web"])
+        self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
+
+    async def test_pin_07_ignore_on_the_warning_loads_the_checkout(self):
+        app, running = self.running(confirm=True)
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.click("#ignore")
+            await pilot.pause()
+            self.assertNotEqual(type(app.screen).__name__, "LiveWarning")
+            self.assertIn("❗ = live checkout", self.legend(app))
+            await pilot.press("g")
         self.assertEqual(self.choices(app), {"inrig": True, "here": True, "outside": False})
+
+    async def test_pin_07_g_on_the_warning_goes_with_the_checkout_skipped(self):
+        app, running = self.running(confirm=True)
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.press("g")
+        self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
 
     async def test_launch_05_q_cancels(self):
         app, running = self.running(confirm=True)
@@ -2311,6 +2353,10 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         app, running = self.running(confirm=True)
         async with running as pilot:
             await pilot.pause()
+            self.assertEqual(len(app._notifications), 1)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "Screen")
             self.assertEqual(len(app._notifications), 1)
             await pilot.press("escape")
             await pilot.pause()
@@ -2334,14 +2380,14 @@ class Picker(unittest.IsolatedAsyncioTestCase):
                                      "               ✓     ✓",
                                      "   a@m         ●     ·     ●",
                                      "📌 inrig@m     ●     ·     ●",
-                                     "❗ here@m      ·     ●     ●",
+                                     "📌 here@m      ·     ●     ●",
                                      "   z@m         ·     ●     ·    installs at launch",
                                      "📌 outside@m   ·     ·     ●"])
             self.assertEqual(lines[0], self.layout.text().splitlines()[0])
             self.assertEqual(self.summary(app), "base + web: 4 plugins")
             await pilot.press("g")
         self.assertEqual(app.return_value[0], ["web"])
-        self.assertEqual(self.choices(app), {"inrig": True, "here": True, "outside": False})
+        self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
 
     async def test_launch_07_header_names_the_command_and_rows_never_wrap(self):
         app, running = self.running()
@@ -2466,9 +2512,13 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             await pilot.press("down", "down", "down", "enter")
             await pilot.pause()
-            self.assertEqual(str(app.screen.query_one("#pin-load").label), "Skip for this launch")
+            self.assertEqual(str(app.screen.query_one("#pin-load").label), "Load checkout")
             self.assertIn("launching in or above this checkout", str(app.screen.query_one("#pin-details").render()))
             await pilot.click("#pin-load")
+            await pilot.press("enter")
+            await pilot.pause()
+            self.assertEqual(str(app.screen.query_one("#pin-load").label), "Skip for this launch")
+            await pilot.press("escape")
             await pilot.press("down", "down", "enter")
             await pilot.pause()
             await pilot.click("#pin-load")
@@ -2476,7 +2526,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(len(app.screen.query("#pin-load")), 0)
             await pilot.press("escape", "g")
-        self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": True})
+        self.assertEqual(self.choices(app), {"inrig": True, "here": True, "outside": True})
 
     async def test_pin_17_p_pins_the_checkout_a_name_resolves_to(self):
         checkout = Path(self._tmp.name) / "src" / "a"
@@ -2560,7 +2610,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertNotIn("◐ = part", self.legend(app))
             await pilot.press("down", "enter")
-            self.assertEqual(self.legend(app), "★ = default  ✓ = loads  ◐ = part  ❗ = live checkout")
+            self.assertEqual(self.legend(app), "★ = default  ✓ = loads  ◐ = part")
             await pilot.press("enter")
             self.assertNotIn("◐ = part", self.legend(app))
 
@@ -2585,7 +2635,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(type(app.screen).__name__, "PinDialog")
             self.assertEqual(self.summary(app), "base + web: 4 plugins")
             await pilot.press("g")
-        self.assertEqual(self.choices(app), {"inrig": True, "here": True, "outside": False})
+        self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
         self.assertEqual(len(self.rig.read_pins()), 3)
 
     async def test_launch_07_a_click_in_a_rigs_column_on_any_row_toggles_the_rig(self):
@@ -2632,7 +2682,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.lines(app)[3].rstrip(), "   inrig@m     ●     ·     ●")
             self.assertEqual([p["plugin"] for p in self.rig.read_pins()], ["here", "outside"])
             await pilot.press("g")
-        self.assertEqual(self.choices(app), {"here": True, "outside": False})
+        self.assertEqual(self.choices(app), {"here": False, "outside": False})
 
     async def test_launch_07_space_and_enter_toggle_what_the_cursor_is_on_and_l_launches(self):
         app, running = self.running()
@@ -2669,12 +2719,15 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         app, running = self.running()
         async with running as pilot:
             await pilot.pause()
-            self.assertEqual(self.legend(app), "★ = default  ✓ = loads  ❗ = live checkout")
+            self.assertEqual(self.legend(app), "★ = default  ✓ = loads")
             self.assertTrue(all(self.rig.cells(line) <= app.query_one("#graph").measure() for line in self.lines(app)))
+            app.toggle_pin("here@m")
+            self.assertEqual(self.legend(app), "★ = default  ✓ = loads  ❗ = live checkout")
+            app.toggle_pin("here@m")
             await pilot.press("space")
-            self.assertEqual(self.legend(app), "★ = default  ❗ = live checkout")
+            self.assertEqual(self.legend(app), "★ = default")
             await pilot.press("down", "enter")
-            self.assertEqual(self.legend(app), "★ = default  ◐ = part  ❗ = live checkout")
+            self.assertEqual(self.legend(app), "★ = default  ◐ = part")
 
     async def test_launch_07_q_cancels(self):
         app, running = self.running()

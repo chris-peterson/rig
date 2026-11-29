@@ -76,8 +76,8 @@ export const nameOf = (pluginId: string): string => pluginId.split('@')[0] ?? pl
 /** PIN-08: a pin the rigs include loads, unless the launch starts inside it. */
 export const isLocked = (offer: Offer): boolean => offer.inRig && !offer.here
 
-/** PIN-07..09, PIN-15: selected when the rigs include it, the launch starts inside it, or it has no installed copy. */
-export const isSelected = (offer: Offer): boolean => offer.inRig || offer.here || offer.alone
+/** PIN-07..09, PIN-15: selected when the rigs include it or it has no installed copy, unless the launch starts inside it. */
+export const isSelected = (offer: Offer): boolean => (offer.inRig || offer.alone) && !offer.here
 
 /** Whether the pin's checkout loads under these choices. */
 export function loads(offer: Offer, choices: Readonly<Record<string, boolean>>): boolean {

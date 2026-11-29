@@ -396,8 +396,7 @@ def plan(selected: list[str], rigs: dict, installed: set[str], pins: list[dict],
     sources.update({plugin_id: PICKED for plugin_id in added})
     in_rig = {plugin_id.split("@")[0] for plugin_id in sources}
     copies = in_rig | {plugin_id.split("@")[0] for plugin_id in installed}
-    offered = [PinOffer(pin, pin["plugin"] in in_rig, cwd.resolve().is_relative_to(Path(pin["path"]).resolve()),
-                        pinned_here(pin, cwd), pin["plugin"] not in copies) for pin in pins]
+    offered = [PinOffer(pin, pin["plugin"] in in_rig, pinned_here(pin, cwd), pin["plugin"] not in copies) for pin in pins]
     return Plan(selected, sources, [p for p in sources if p not in installed], offered, added, removed)
 
 
@@ -611,16 +610,14 @@ def picked(picks: dict | None) -> tuple[list[str], list[str]]:
 
 def confirmation(current: Plan, rows: list[str]) -> tuple[str, str | None]:
     """LAUNCH-05: what the picker leaves open for the launch, one line for each pin left to choose and one for the plugins
-    that install, and the row to put the cursor on: the first pin, else the first plugin to install."""
+    that install, and the row to put the cursor on: the first pin, else the first plugin to install. A pin the launch
+    skips for its live checkout gets the picker's warning (PIN-07) instead of a line, but the cursor still starts on it."""
     lines, rows_named = [], []
     for offer in current.offered:
         if offer.settled:
             continue
         name = offer.pin["plugin"]
-        if offer.live and offer.selected:
-            lines.append(f"{LIVE} {name}: you're in or above its checkout, so the session runs on the files it "
-                         "edits; its row can skip it for this launch.")
-        else:
+        if not offer.skipped:
             lines.append(f"{PIN} {name} isn't in these rigs, so its checkout loads only if you choose it.")
         rows_named.append(next((row for row in rows if row.split("@")[0] == name), None))
     if current.missing:
@@ -659,10 +656,10 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
         if current.missing:
             fail(f"{label(selected)} names plugins that aren't installed: {', '.join(current.missing)}. "
                  "Install them with `claude plugin install <plugin>`, or launch at a terminal to be asked.")
-        chosen = [(offer.pin, offer.unasked) for offer in current.offered]
-    elif select or any(offer.live and offer.selected for offer in current.offered):
+        chosen = [(offer.pin, offer.selected) for offer in current.offered]
+    elif select or any(offer.skipped for offer in current.offered):
         plan_for = lambda names, *more: plan(names, rigs, installed, pins, cwd, *more)
-        notice, focus = "", None
+        notice, focus, warn = "", None, False
         unsettled = bool(current.missing) or any(not offer.settled for offer in current.offered)
         while True:
             everything = sorted(installed, key=str.casefold)
@@ -671,12 +668,12 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
                         "plugins": everything if name == FULL else rigs[name]["plugins"]} for name in rig_order(rigs)]
             if unsettled:
                 notice, focus = confirmation(current, graph_of(columns, everything, pins).rows)
-                unsettled = False
+                warn, unsettled = True, False
             answer = run_app(select_app(plan_for, columns, everything, pins, current, sandbox_flag, invocation(),
-                                        notice, focus))
+                                        notice, focus, warn))
             if answer is None or answer[0] != EDIT:
                 break
-            notice, focus = "", None
+            notice, focus, warn = "", None, False
             setup()
             config = load_config()
             rigs = config["rigs"]
@@ -1441,15 +1438,19 @@ BUILT_IN = {BASE: "built-in, every launch", FULL: "built-in, every installed plu
 class PinOffer(NamedTuple):
     pin: dict
     in_rig: bool
-    here: bool  # the launch starts inside the checkout
     live: bool = False  # the launch starts inside the checkout or in a folder above it
     alone: bool = False  # in no rig of the launch and installed for none, so the checkout stands in for nothing
 
     @property
     def selected(self) -> bool:
-        """PIN-07..09, PIN-15: offered loading in the picker when the rigs include it, the launch starts inside
-        it, or it has no installed copy."""
-        return self.in_rig or self.here or self.alone
+        """PIN-07..10, PIN-15: loads unless chosen otherwise when the rigs include it or it has no installed copy,
+        and the launch doesn't start in or above its checkout."""
+        return (self.in_rig or self.alone) and not self.live
+
+    @property
+    def skipped(self) -> bool:
+        """PIN-07: would load, but the launch starts in or above its checkout, so this launch skips it."""
+        return (self.in_rig or self.alone) and self.live
 
     @property
     def locked(self) -> bool:
@@ -1462,11 +1463,6 @@ class PinOffer(NamedTuple):
         """LAUNCH-05, PIN-15: the launch needn't ask about it: it's locked, or it has no installed copy and the
         launch doesn't start in or above its checkout, so it loads unless unticked in the picker."""
         return self.locked or (self.alone and not self.live)
-
-    @property
-    def unasked(self) -> bool:
-        """PIN-10, PIN-15: loaded with no one to ask: the rigs include it, or it has no installed copy."""
-        return self.in_rig or self.alone
 
 
 def checked_pins() -> list[dict]:
@@ -1496,11 +1492,12 @@ def invocation() -> str:
 
 
 def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[dict], initial: Plan, sandbox: bool,
-               title: str = f"{PROG} --select", notice: str = "", focus: str | None = None):
+               title: str = f"{PROG} --select", notice: str = "", focus: str | None = None, warn: bool = False):
     """LAUNCH-07..11: pick the rigs on the graph `rig list --graph` prints, `full` among them. One cursor sits
     on a rig's name or a plugin's row, and space, enter, or a click toggles what it's on: a rig (`full` alone)
     or a plugin, a pinned one opening its pin. p pins a plugin (PIN-17), e opens the rig editor, and g or the 🚀 goes. The title names the mode, `rig select`, over the command line that opened it.
-    LAUNCH-05: with a pin to choose or a plugin to install, it shows the notice naming each and starts with the cursor on the focus row. Exits with (the rigs, each pin and
+    LAUNCH-05: with a pin to choose or a plugin to install, it shows the notice naming each and starts with the cursor on the focus row.
+    PIN-07: with warn, it opens on one warning naming the pins skipped for their live checkouts, whose Ignore loads them. Exits with (the rigs, each pin and
     whether to load it, the plugins picked, the plugins taken out), or (EDIT, the rigs, picked, taken out), or
     None when cancelled."""
     from rich.text import Text
@@ -1724,8 +1721,8 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 state = "no installed copy, so the checkout loads" if offer.alone else "the checkout loads"
             else:
                 state = "the installed copy loads" if loaded else "not loaded"
-            warning = (f"\n\n{LIVE} You're launching in or above this checkout, so the session runs on the files it "
-                       "edits, and its results can be unpredictable." if offer.live else "")
+            warning = (f"\n\n{LIVE} You're launching in or above this checkout, so a session that loads it runs on "
+                       "the files it edits, and its results can be unpredictable." if offer.live else "")
             return Text.assemble((f"{display(offer.pin['path'])}\n", NOTE),
                                  (f"pinned {age(offer.pin['pinned_at'])}\n", MUTED), state, (warning, WARN))
 
@@ -1743,6 +1740,48 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 self.app.toggle_pin(self.plugin_id)
             else:
                 self.app.unpin(self.offer.pin)
+            self.dismiss()
+
+        def action_close(self) -> None:
+            self.dismiss()
+
+    class LiveWarning(ModalScreen):
+        """PIN-07: the one warning for the pins this launch skips because it starts in or above their checkouts:
+        OK, enter, or escape keeps them skipped, and g goes with them skipped; Ignore loads their checkouts anyway."""
+
+        BINDINGS = [Binding("escape", "close", "Close"), Binding("g", "app.launch", "Go", show=False),
+                    Binding("q", "app.cancel", "Cancel", show=False)]
+
+        def __init__(self, offers: list[PinOffer]):
+            super().__init__()
+            self.offers = offers
+
+        def compose(self) -> ComposeResult:
+            one = len(self.offers) == 1
+            body = [piece for offer in self.offers for piece in (
+                (f"\n {PIN} {offer.pin['plugin']}  ", "bold"), (f"{display(offer.pin['path'])}  ", NOTE),
+                ("not loaded" if offer.alone else "the installed copy loads", MUTED))]
+            with Vertical(id="dialog") as dialog:
+                dialog.styles.width = max([cells(display(o.pin["path"])) + cells(o.pin["plugin"]) + 32
+                                           for o in self.offers] + [60]) + 6
+                yield Static(Text(f"{LIVE} Skipping {'the checkout' if one else 'checkouts'} you're in", "bold"),
+                             id="pin-head")
+                yield Static(Text.assemble(
+                    (f"You're launching in or above {'this checkout' if one else 'these checkouts'}, so a session "
+                     "that loads it runs on the files it edits, and its results can be unpredictable. This session "
+                     f"skips {'it' if one else 'them'}:\n", WARN), *body), id="pin-details")
+                with Horizontal(id="pin-buttons"):
+                    yield Button("OK", variant="primary", id="keep")
+                    yield Button("Ignore (use inline version anyway)", id="ignore")
+
+        def on_mount(self) -> None:
+            self.query_one("#keep", Button).focus()
+
+        def on_button_pressed(self, event: Button.Pressed) -> None:
+            if event.button.id == "ignore":
+                for offer in self.offers:
+                    self.app.pin_choices[offer.pin["path"]] = True
+                self.app.show()
             self.dismiss()
 
         def action_close(self) -> None:
@@ -1816,7 +1855,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         #bar Footer {{ dock: none; width: 1fr; }}
         #launch {{ width: auto; height: 1; background: $footer-background; color: $footer-foreground; }}
         #launch:hover {{ background: {WARN}; }}
-        PinDialog {{ align: center middle; }}
+        PinDialog, LiveWarning {{ align: center middle; }}
         #dialog {{ width: auto; max-width: 90%; height: auto; border: round $border; background: $surface; padding: 1 2; }}
         #pin-head {{ height: 1; margin-bottom: 1; }}
         #pin-title {{ width: 1fr; }}
@@ -1859,6 +1898,9 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             picker.reveal()
             if notice:
                 self.notify(notice, title="rig", timeout=12)
+            skipped = [offer for offer in self.current.offered if offer.skipped]
+            if warn and skipped:
+                self.push_screen(LiveWarning(skipped))
 
         def offer(self, plugin_id: str) -> PinOffer | None:
             return next((o for o in self.current.offered if o.pin["plugin"] == plugin_id.split("@")[0]), None)
@@ -2020,8 +2062,10 @@ def pin_lines(pins: list[tuple[dict, list[str]]]) -> list[str]:
 def describe_pins(chosen: list[tuple[dict, bool]], cwd: Path | None = None, alone: set[str] = frozenset()) -> list[str]:
     """LAUNCH-02, PIN-07, PIN-15: the pins on the launch summary, marking the live checkouts the launch runs in
     and the ones loading because no copy is installed (`alone`, by checkout)."""
-    notes = lambda pin, load: ([f"{LIVE} live checkout"] if cwd and pinned_here(pin, cwd) else []) + \
-        (["no installed copy"] if pin["path"] in alone else []) if load else ["not loaded"]
+    live = lambda pin: bool(cwd) and pinned_here(pin, cwd)
+    notes = lambda pin, load: ([f"{LIVE} live checkout"] if live(pin) else []) + \
+        (["no installed copy"] if pin["path"] in alone else []) if load else \
+        ["skipped: launched in or above its checkout" if live(pin) else "not loaded"]
     return pin_lines([(pin, notes(pin, load)) for pin, load in chosen]) or [f"{PIN} none"]
 
 

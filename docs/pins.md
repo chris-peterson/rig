@@ -71,12 +71,16 @@ after `rig pin` offers the names that resolve either way.
 
 ## Working inside a pinned checkout
 
-Starting a session inside a pinned checkout, or in a folder above one, means
-the session edits the files it's running on. That works, but it can give
-unpredictable results, so the launch stops at the picker first, even a plain
-`claude`. The picker marks that pin ❗ in place of 📌, and its dialog can skip
-the checkout for that launch only, leaving the pin in place; `g` launches with
-it as it is.
+Starting a session inside a pinned checkout, or in a folder above one, would
+have the session edit the files it's running on, which can give unpredictable
+results. So that launch skips the pin, for that session only: the installed
+copy loads where there is one, and the pin stays in place for the next launch.
+
+When the pin would otherwise load, the launch stops at the picker first, even a
+plain `claude`, with one warning naming the pin. OK, enter, escape, or `g`
+keeps it skipped; **Ignore (use inline version anyway)** loads the checkout.
+A checkout loading this way is marked ❗ in place of 📌. A launch with no one at
+the terminal to ask, such as `claude -p`, skips it.
 
 When a loaded pin's checkout holds the folder you start in, or sits inside it,
 rig sets `CLAUDE_CODE_AUTO_MODE_SERVER=0` for that session, since auto mode
