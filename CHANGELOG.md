@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - The `/rig` switch pane now treats a session started in a folder above a
   pinned checkout the way the launch does: it skips the pin by default, and its
