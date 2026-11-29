@@ -153,7 +153,10 @@ A session can't change its plugins while it runs, so the switch happens across
 a restart: rig records the switch, Claude Code exits on its own, and rig
 relaunches the same conversation with what you chose. Nothing is added to the
 conversation; a toast names the rigs it switched to, and the session waits for
-your next prompt. The options you passed to Claude Code, such as `--model` or
+your next prompt. When the relaunch loads a pinned checkout you're in, or above,
+a second toast warns about it ([Pins](/pins#working-inside-a-pinned-checkout)).
+Naming the rigs the session already runs, as in `/rig web` on a `web` session,
+says so and keeps the session. The options you passed to Claude Code, such as `--model` or
 `--plugin-dir`, carry over. The prompt doesn't, and neither do options that
 pick or start a conversation (`--continue`, `--resume`, `--worktree`, and the
 like), since the switch resumes the conversation itself.

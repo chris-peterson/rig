@@ -304,14 +304,15 @@ one warning naming each such pin, where OK, enter, escape, or `g` keeps them
 skipped and `Ignore (use inline version anyway)` loads their checkouts. While a
 pin loads whose checkout the launch starts in or above, the system shall mark it
 ❗ in place of 📌 in the picker and its legend, and warn in its dialog that the
-session runs on the files it edits.
+session runs on the files it edits. The switch pane shall leave these marks and
+the warning to the relaunch, as SWITCH-02 says.
 
 > Rationale: a session that loads the checkout it edits runs on half-made
 > changes, so loading it takes the user's say-so.
 
 #### `PIN-08`
 When a launch's rigs include a pinned plugin, the system shall load the pinned
-checkout in place of the installed copy.
+checkout in place of the installed copy, unless PIN-07 skips it.
 
 #### `PIN-09`
 When an interactive launch's rigs do not include a pinned plugin that has a
@@ -338,7 +339,8 @@ _Retired 2026-11-24: moved to [CLAUDE-03](#claude-03). The ID is not reused._
 #### `PIN-12`
 The system shall mark each pinned plugin with 📌 in front of its name wherever
 it lists plugins or pins: the launch summary, `rig pins`, `rig list`, the graph,
-the picker, the switch pane, and the rig editor.
+the picker, the switch pane, and the rig editor, except where PIN-07 marks it ❗
+in its place.
 
 #### `PIN-13`
 When the user toggles a pinned plugin's row in the picker, the system shall
@@ -492,7 +494,9 @@ Switching rigs mid-session, in Claude Code
 
 #### `SWITCH-01`
 When the user runs `/rig <rig>...` in a session rig launched at a
-terminal, the system shall record the switch and exit Claude Code.
+terminal, the system shall record the switch and exit Claude Code; if the rigs
+named are the ones the session runs, then the system shall say so and keep the
+session without relaunching it.
 
 #### `SWITCH-02`
 When Claude Code exits after a recorded switch, the system shall launch the
@@ -500,7 +504,8 @@ named rigs resuming the same conversation, with the launch's sandbox state:
 with the plugins and pins chosen in the switch pane, without asking again, or,
 for a switch that names rigs, offering pins as any launch does. The resumed
 conversation shall open with no new turn, and a toast naming what the session
-switched to.
+switched to, and another for each pin it loads whose checkout the session runs
+in or above, warning that the session runs on the files it edits.
 
 #### `SWITCH-03`
 If the user runs `/rig`, naming rigs or not, in a session rig did not
@@ -577,8 +582,8 @@ Code settings file enables, naming the ones the launch's rigs don't include.
 #### `CLAUDE-03`
 Where a launch loads a pin whose checkout holds the working directory or sits
 inside it, the system shall start Claude Code with
-`CLAUDE_CODE_AUTO_MODE_SERVER=0`, unless the environment already sets it, and
-say so before Claude Code starts.
+`CLAUDE_CODE_AUTO_MODE_SERVER=0`, unless the environment rig started in already
+sets it, and say so before Claude Code starts.
 
 > Rationale: works around anthropics/claude-code#95982 by putting auto mode on
 > its billed classifier fallback. Claude Code 2.1.327 announced that fallback's

@@ -503,17 +503,18 @@ def pinned_here(pin: dict, cwd: Path) -> bool:
     return cwd.is_relative_to(checkout) or checkout.is_relative_to(cwd)
 
 
-def auto_mode_server_off(loaded: list[dict], cwd: Path) -> list[str]:
-    """CLAUDE-03: the launch-summary line when this launch turns the auto mode server off, else nothing."""
+def auto_mode_server_off(loaded: list[dict], cwd: Path) -> tuple[list[str], dict[str, str]]:
+    """CLAUDE-03: the launch-summary line and the environment for the launch when it turns the auto mode server off,
+    else nothing. rig's own environment is left alone, so a switch's relaunch sees only what the user set."""
     here = [pin["plugin"] for pin in loaded if pinned_here(pin, cwd)]
     if not here or AUTO_MODE_SERVER in os.environ:
-        return []
+        return [], {}
     # Auto mode refuses edits inside a --plugin-dir checkout under the session's folder:
     # https://github.com/anthropics/claude-code/issues/95982
     # Turning the server off leaves auto mode on its billed classifier fallback, which Claude Code 2.1.327
     # announced an upcoming release removes; after that, this workaround stops working. Retire it with #95982.
-    os.environ[AUTO_MODE_SERVER] = "0"
-    return [f"auto mode: {AUTO_MODE_SERVER}=0, since {', '.join(here)} {'is' if len(here) == 1 else 'are'} pinned here"]
+    return [f"auto mode: {AUTO_MODE_SERVER}=0, since {', '.join(here)} {'is' if len(here) == 1 else 'are'} pinned here"], \
+        {AUTO_MODE_SERVER: "0"}
 
 
 def settings_flag(args: list[str]) -> bool:
@@ -553,15 +554,19 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
         _selected, arguments, chose = claude_args(selected, args, False, select_flag, reasons)
         raise SystemExit(run_grok(arguments, chose["enabled"], chose["loaded"]))
     if not interactive(args):
-        exec_claude(claude_args(selected, args, sandbox_flag, reasons=reasons)[1])
+        _selected, arguments, chose = claude_args(selected, args, sandbox_flag, reasons=reasons)
+        os.environ.update(chose.get("env", {}))
+        exec_claude(arguments)
     request = switch_file()
     picks, switched = None, ""
     try:
         while True:
             selected, arguments, chose = claude_args(selected, args, sandbox_flag, select_flag, reasons, picks)
             select_flag, reasons = False, {}
+            launch_env, live = chose.pop("env", {}), chose.pop("live", [])
             status = run_claude(arguments, {SWITCH_ENV: str(request), CURRENT_RIG_ENV: " ".join(selected) or BASE,
-                                            PICKS_ENV: json.dumps(chose), SWITCHED_ENV: switched})
+                                            PICKS_ENV: json.dumps(chose), SWITCHED_ENV: switched,
+                                            LIVE_ENV: " ".join(live) if switched else "", **launch_env})
             switch = take_switch(request)
             if switch is None:
                 raise SystemExit(status)
@@ -704,13 +709,15 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
     stray = [f"turned off in {display(user_settings_file())}: {', '.join(turned_off)}"] if turned_off else []
     alone = {offer.pin["path"] for offer in current.offered if offer.alone}
     skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
+    auto_mode, launch_env = auto_mode_server_off(loaded, cwd)
     print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped), *stray,
           *describe_project_off(left_off),
-          *auto_mode_server_off(loaded, cwd),
+          *auto_mode,
           f"sandbox: {'on' if sandbox_flag else 'off'}", sep="\n", file=sys.stderr)
     plugin_dirs = [arg for pin in loaded for arg in ("--plugin-dir", pin["path"])]
     settings = overlay(enabled, replaced, known_plugin_ids(cwd), sandbox_flag, current.removed)
-    return selected, ["--settings", json.dumps(settings), *plugin_dirs, *args], chose
+    live = [pin["plugin"] for pin in loaded if pinned_here(pin, cwd)]
+    return selected, ["--settings", json.dumps(settings), *plugin_dirs, *args], {**chose, "env": launch_env, "live": live}
 
 
 def confirm_none(selected: list[str], args: list[str]) -> None:
@@ -743,6 +750,7 @@ SWITCH_ENV = "RIG_SWITCH_FILE"
 CURRENT_RIG_ENV = "RIG_CURRENT"
 PICKS_ENV = "RIG_PICKS"  # what a launch picked beyond its rigs, as JSON: plugins added and taken out, each pin's load
 SWITCHED_ENV = "RIG_SWITCHED"  # SWITCH-02: on a switch's relaunch, what it switched to, for the mod's toast; else empty
+LIVE_ENV = "RIG_LIVE"  # SWITCH-02, PIN-07: on a switch's relaunch, the pins loading whose checkouts it runs in or above
 
 
 def switch_file() -> Path:

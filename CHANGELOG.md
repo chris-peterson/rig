@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A `/rig` switch whose relaunch loads a pinned checkout you're in, or above,
+  now warns about it in a toast, as the launch's picker does.
+- A `/rig` switch's relaunch no longer turns auto mode's server off when it
+  stops loading the pinned checkout you're in; rig had been mistaking its own
+  setting for yours.
+
 ## 1.0.2
 
 - The `/rig` switch pane now treats a session started in a folder above a

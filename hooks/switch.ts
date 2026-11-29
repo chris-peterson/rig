@@ -298,6 +298,12 @@ export function register(on: On): void {
 
     if (switched && e.isInteractive) {
       $.ui.toast(`rig: switched to ${switched}`, { timeoutMs: 8000 })
+
+      // PIN-07: the pane doesn't warn about a live checkout, so the relaunch that loads one does.
+      for (const plugin of ((await $.env.get('RIG_LIVE')) ?? '').split(' ').filter(name => name !== '')) {
+        $.ui.toast(`❗ ${plugin}: loading the checkout you're in or above, so the session runs on the files it edits`,
+          { timeoutMs: 8000 })
+      }
     }
 
     return next(e)

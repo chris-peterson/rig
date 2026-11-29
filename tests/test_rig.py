@@ -65,6 +65,8 @@ FAKE_CLAUDE = textwrap.dedent('''\
         f.write(json.dumps(os.environ.get("RIG_PICKS")) + "\\n")
     with open(os.environ["RIG_TEST_ARGV"] + ".switched", "a") as f:
         f.write(json.dumps(os.environ.get("RIG_SWITCHED")) + "\\n")
+    with open(os.environ["RIG_TEST_ARGV"] + ".live", "a") as f:
+        f.write(json.dumps(os.environ.get("RIG_LIVE")) + "\\n")
     sys.exit(int(os.environ.get("RIG_TEST_EXIT", "0")))
     ''')
 
@@ -703,6 +705,15 @@ class Switch(RigCase):
         elsewhere.mkdir()
         self.assertEqual(here(elsewhere), [])
 
+    def test_switch_01_naming_the_rigs_the_session_runs_says_so_and_records_nothing(self):
+        request = self.home / "s.yml"
+        picks = {"added": ["x@n"], "removed": [], "pins": {}}
+        result = self.rig("switch", "web", "--session", "abc",
+                          env={"RIG_SWITCH_FILE": str(request), "RIG_CURRENT": "web", "RIG_PICKS": json.dumps(picks)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "rig: this session already uses base + web.\n")
+        self.assertFalse(request.exists())
+
     def test_switch_05_state_outside_a_rig_launch(self):
         state = json.loads(self.rig("switch", "--state").stdout)
         self.assertFalse(state["launched"])
@@ -1199,6 +1210,24 @@ class Pins(RigCase):
         self.assertEqual(status, 0, output)
         self.assertEqual(self.auto_mode_server(), "0")
         self.assertIn("auto mode: CLAUDE_CODE_AUTO_MODE_SERVER=0, since b is pinned here", output)
+
+    def relaunched_from_the_checkout(self, load: bool) -> tuple[list, list]:
+        """Launch in the pinned checkout, load it from the warning, then switch to web with the checkout loading or not:
+        (auto mode server, RIG_LIVE) for each launch."""
+        self.rig("pin", str(self.ckout))
+        self.env["RIG_TEST_RIG"] = str(RIG)
+        self.env["RIG_TEST_SWITCH_TO"] = json.dumps(
+            {"rigs": ["web"], "added": [], "removed": [], "pins": {str(self.ckout.resolve()): load}})
+        status, output = self.rig_tty("--select", keys=["tab", "enter", "g"], cwd=self.ckout)
+        self.assertEqual(status, 0, output)
+        read = lambda suffix: [json.loads(line) for line in Path(f"{self.argv_log}.{suffix}").read_text().splitlines()]
+        return read("auto-mode"), read("live")
+
+    def test_claude_03_a_relaunch_that_skips_the_checkout_leaves_auto_mode_server(self):
+        self.assertEqual(self.relaunched_from_the_checkout(False), (["0", None], ["", ""]))
+
+    def test_switch_02_a_relaunch_loading_a_live_checkout_names_it_for_the_warning(self):
+        self.assertEqual(self.relaunched_from_the_checkout(True), (["0", "0"], ["", "b"]))
 
     def test_claude_03_folder_holding_pin_turns_auto_mode_server_off(self):
         self.rig("pin", str(self.ckout))
