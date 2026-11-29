@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.3
 
 - A `/rig` switch whose relaunch loads a pinned checkout you're in, or above,
   now warns about it in a toast, as the launch's picker does.
