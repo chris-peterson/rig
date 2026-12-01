@@ -27,8 +27,8 @@ If another shell function already defines `claude` (a wrapper of your own),
 rig leaves it alone. Have that wrapper call `rig claude "$@"` where it called
 `claude`.
 
-When [Grok Build](/tools) is on your PATH, the install makes `grok` run
-`rig grok` the same way.
+When [Grok Build or Codex](/tools) is on your PATH, the install makes `grok` run
+`rig grok`, or `codex` run `rig codex`, the same way.
 
 To check the setup, open a new shell and run:
 

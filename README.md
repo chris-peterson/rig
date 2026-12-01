@@ -1,6 +1,6 @@
 # rig
 
-Switch Claude Code, or Grok Build, between named groups of plugins, and pin
+Switch Claude Code, Grok Build, or Codex between named groups of plugins, and pin
 your local plugin checkouts in while you develop them.
 
 → **[Docs](https://chris-peterson.github.io/rig)**

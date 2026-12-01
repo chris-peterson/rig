@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Codex support.** `codex`, or `rig codex`, launches Codex with the same
+  rigs, folder rules, picker, and pins as `claude`. A rig's plugins match
+  Codex's own installs by name; the launch turns them on and every other plugin
+  Codex installed from a marketplace off, for that session only, and leaves
+  `~/.codex/config.toml` alone. rig names a rig plugin Codex hasn't installed,
+  with the `codex plugin add` that would add it, and stops the launch if Codex
+  ignores the plugin settings it passes.
+- A pin loads in Codex as `<plugin>@rig-pins`: each launch copies the
+  checkout's files into a Codex home of its own under `~/.rig/codex/`, so an
+  edit reaches the next launch without pinning again. History, sessions,
+  sign-in, and settings stay in `~/.codex`, so `codex resume` finds a session
+  rig started. `/rig:install-rig` makes `codex` run rig when Codex is on your
+  PATH. Codex's own commands, such as `codex exec`, run unchanged.
+- `rig pin` accepts a checkout that holds only `.codex-plugin/plugin.json`.
+
 ## 1.0.3
 
 - A `/rig` switch whose relaunch loads a pinned checkout you're in, or above,

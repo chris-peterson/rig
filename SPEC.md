@@ -1,6 +1,6 @@
 # rig specification
 
-rig launches Claude Code, or Grok Build, with a chosen set of plugins (a rig),
+rig launches Claude Code, Grok Build, or Codex with a chosen set of plugins (a rig),
 loads pinned local plugin checkouts into every launch, and can run a Claude
 Code session inside Claude Code's sandbox.
 
@@ -32,8 +32,8 @@ below its category's heading, so every requirement has a linkable anchor
 - **sandbox**: Claude Code's sandbox for Bash commands, which a launch can turn
   on.
 - **launch**: one start of a tool through rig.
-- **tool**: the coding agent a launch starts: Claude Code, or Grok Build when
-  the launch is `rig grok`.
+- **tool**: the coding agent a launch starts: Claude Code, Grok Build when the
+  launch is `rig grok`, or Codex when it is `rig codex`.
 - **switch**: moving a session to other rigs, carrying its conversation over.
 
 ## Requirements
@@ -281,7 +281,9 @@ names none, under the folder an existing pin's checkout and its `origin` show
 that host's clones live in.
 
 #### `PIN-03`
-If a pin target holds no plugin manifest, then the system shall refuse the pin.
+If a pin target holds no plugin manifest, `.claude-plugin/plugin.json` or
+`.codex-plugin/plugin.json`, then the system shall refuse the pin; the pin
+takes the plugin's name from the first of the two it holds.
 
 #### `PIN-04`
 If a pinned checkout is missing at launch, then the system shall stop the
@@ -352,7 +354,7 @@ escape or a click on its ✕.
 #### `PIN-14`
 When the user runs `rig pin` or `rig unpin` with no arguments, the system shall
 act on the checkout the working directory is in: for `pin`, the nearest folder
-at or above it that holds a plugin manifest; for `unpin`, the pin whose
+at or above it that holds a plugin manifest, either one PIN-03 names; for `unpin`, the pin whose
 checkout holds it.
 
 #### `PIN-15`
@@ -377,8 +379,8 @@ to none, open a folder browser.
 
 #### `PIN-18`
 When the user pins a folder from the picker's folder browser, the system shall
-pin it for the row's plugin, refusing a folder that holds no plugin manifest or
-holds another plugin's and saying why, and close the browser on escape or a
+pin it for the row's plugin, refusing a folder that holds neither plugin
+manifest PIN-03 names, or holds another plugin's, and saying why, and close the browser on escape or a
 click on its ✕.
 
 _No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
@@ -394,7 +396,7 @@ unchanged.
 #### `LAUNCH-02`
 When a launch starts, the system shall print the rigs, the rule that made each
 rig a default, the pins, and the sandbox state (Claude Code) or the tool's name
-(Grok Build) before the tool starts.
+(Grok Build, Codex) before the tool starts.
 
 #### `LAUNCH-03`
 When the user runs `rig` with arguments that start with an option or a prompt
@@ -542,12 +544,13 @@ pick or start a conversation.
 The tool a launch starts
 
 #### `TOOL-01`
-The system shall launch Claude Code unless the user runs `rig grok`, reading the
-same rig definitions and pins whichever tool a launch starts.
+The system shall launch Claude Code unless the user runs `rig grok` or `rig
+codex`, reading the same rig definitions and pins whichever tool a launch
+starts.
 
 #### `TOOL-02`
-When the user runs `rig claude` or `rig grok`, the system shall treat the
-arguments that follow as arguments to `rig`, launching that tool with the
+When the user runs `rig claude`, `rig grok`, or `rig codex`, the system shall
+treat the arguments that follow as arguments to `rig`, launching that tool with the
 default rigs when none follow.
 
 #### `TOOL-03`
@@ -561,8 +564,9 @@ picker opens, naming the option.
 
 #### `TOOL-05`
 Where no other shell function defines `claude`, the install shall make `claude`
-run `rig claude`; and where Grok Build is on PATH and no other shell function
-defines `grok`, make `grok` run `rig grok`.
+run `rig claude`; where Grok Build is on PATH and no other shell function
+defines `grok`, make `grok` run `rig grok`; and where Codex is on PATH and no
+other shell function defines `codex`, make `codex` run `rig codex`.
 
 ### `CLAUDE`
 Launching Claude Code
@@ -644,6 +648,86 @@ When a launch starts Grok Build, the system shall put its grok home at the
 first numbered path no running Grok Build launch holds, so a later launch
 reuses the path, and a command grok remembers as always allowed from a pinned
 plugin keeps applying.
+
+### `CODEX`
+Launching Codex
+
+#### `CODEX-01`
+When a launch starts Codex, the system shall start it with a Codex home of its
+own, at the first numbered path no running Codex launch holds, linking each
+entry of the user's Codex home other than `plugins`, and pointing
+`CODEX_SQLITE_HOME` at the user's Codex home unless the environment sets it, so
+the session's history, sessions, and settings land where plain `codex` finds
+them.
+
+> Rationale: Codex reads its plugins only from `$CODEX_HOME/plugins/cache`, and
+> has no flag like Claude Code's `--plugin-dir`. Codex writes `config.toml`
+> through a link in place, so hook trust granted in a session persists, and
+> `CODEX_SQLITE_HOME` keeps its SQLite stores and their `-wal` and `-shm` files
+> beside the user's (checked against Codex 0.172.0, 2026-11-30). The reused
+> path keeps a command Codex remembers as approved from a pin's scripts
+> applying, as GROK-09 does for Grok Build.
+
+#### `CODEX-02`
+When a launch starts Codex, the system shall fill the launch's `plugins` folder
+with a link to each entry of the user's other than `cache`, and its `cache`
+folder with a link to each marketplace folder of the user's and, for each pin
+the launch loads, a copy of the checkout's files that git doesn't ignore,
+without `.git`, as plugin `<name>@rig-pins`.
+
+> Rationale: Codex 0.172.0 skips a plugin whose version folder or manifest is a
+> link, and skips every hook of a plugin whose folder holds any link, so a pin
+> can't be linked as it is for Grok Build (checked 2026-11-30). The copy is made
+> anew for each launch, so an edit to the checkout reaches the next launch
+> without pinning again. Codex loads a plugin under a marketplace it has no
+> record of, and `rig-pins` keeps a pin's hook trust and plugin data apart from
+> the released copy's, as `--plugin-dir` does in Claude Code. Codex turns a
+> plugin's `commands/` into skills when it installs one, not when it loads one,
+> so a pin's commands don't reach Codex.
+
+#### `CODEX-03`
+When a launch starts Codex, the system shall pass it a `-c plugins={…}` override
+that enables each plugin Codex has installed from a marketplace whose name is
+one of the launch's plugins, turns off each other one, and enables each pin the
+launch loads in place of its installed copies, leaving the user's `config.toml`
+unchanged. The system shall name each remote plugin Codex reports installed,
+which the override doesn't reach, as left to Codex.
+
+> Rationale: rig matches a rig's plugins to Codex's installs by name, as it does
+> for Grok Build, since a plugin can be installed from a different marketplace
+> in each tool. Codex splits a dotted `-c` key on every `.`, quotes or no, so
+> `-c plugins."x@m".enabled=false` is silently ignored; an inline table is the
+> form it reads. Codex's remote plugins (`openai-curated-remote`, installed by
+> default with the account) take no override, either way, and give the
+> session no skills of their own (checked against Codex 0.172.0, 2026-11-30).
+
+#### `CODEX-04`
+If `codex plugin list --json` in the launch's Codex home, given the launch's
+override, doesn't report each plugin the override names enabled or off as the
+launch asked, then the system shall stop the launch before Codex starts, naming each
+plugin it reports otherwise.
+
+> Rationale: should Codex rename the setting, the override would be ignored
+> without a word, and the session would run with the wrong plugins.
+
+#### `CODEX-05`
+If one of a launch's plugins is neither installed in Codex nor a pin the launch
+loads, then the system shall name it before Codex starts, as `codex plugin add`
+would take it to install it.
+
+#### `CODEX-06`
+When Codex exits, the system shall carry each entry the session created or
+replaced in the launch's Codex home, its `plugins` folder, or its `cache` folder
+back to the user's, then remove the launch's Codex home and exit with Codex's
+exit status.
+
+#### `CODEX-07`
+When a launch starts Codex, the system shall pass `--sandbox` to it as Codex's
+own option, with its value.
+
+#### `CODEX-08`
+While a launch starts Codex, the system shall leave Claude Code's settings
+files unchanged and set no Claude Code environment variable.
 
 ### `SHELL`
 Shell integration

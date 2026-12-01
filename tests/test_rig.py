@@ -71,9 +71,9 @@ FAKE_CLAUDE = textwrap.dedent('''\
     ''')
 
 
-# The PATH outside tests, less any folder holding a grok, so only a test's stand-in grok is found.
-WITHOUT_GROK = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
-                               if not (Path(d) / "grok").exists())
+# The PATH outside tests, less any folder holding a grok or a codex, so only a test's stand-in for either is found.
+WITHOUT_TOOLS = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                                if not (Path(d) / "grok").exists() and not (Path(d) / "codex").exists())
 
 
 def load_rig():
@@ -99,7 +99,7 @@ class RigCase(unittest.TestCase):
         fake.chmod(0o755)
         self.env = {
             "HOME": str(self.home),
-            "PATH": f"{self.bin}{os.pathsep}{WITHOUT_GROK}",
+            "PATH": f"{self.bin}{os.pathsep}{WITHOUT_TOOLS}",
             "RIG_TEST_ARGV": str(self.argv_log),
             "TERM": "xterm-256color",
             "TEXTUAL_ANIMATIONS": "none",
@@ -1101,7 +1101,24 @@ class Pins(RigCase):
         empty.mkdir()
         result = self.rig("pin", str(empty))
         self.assertIn("holds no plugin manifest", result.stderr)
+        self.assertIn(".codex-plugin/plugin.json", result.stderr)
         self.assertFalse((self.home / ".rig" / "pins.yml").exists())
+
+    def test_pin_03_a_codex_manifest_alone_is_a_plugin(self):
+        codex_only = self.home / "src" / "cx"
+        (codex_only / ".codex-plugin" / "deep").mkdir(parents=True)
+        (codex_only / ".codex-plugin" / "plugin.json").write_text(json.dumps({"name": "cx"}))
+        result = self.rig("pin", str(codex_only))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.rig("pin", cwd=codex_only / ".codex-plugin" / "deep").stdout,
+                         "rig: cx is already pinned at ~/src/cx\n")
+        self.assertEqual([pin["plugin"] for pin in self.pins()], ["cx"])
+
+    def test_pin_03_the_claude_manifest_names_a_plugin_holding_both(self):
+        (self.ckout / ".codex-plugin").mkdir()
+        (self.ckout / ".codex-plugin" / "plugin.json").write_text(json.dumps({"name": "other"}))
+        self.rig("pin", str(self.ckout))
+        self.assertEqual([pin["plugin"] for pin in self.pins()], ["b"])
 
     def test_pin_04_missing_checkout_stops_launch(self):
         self.rig("pin", str(self.ckout))
@@ -3118,6 +3135,288 @@ class Grok(RigCase):
         found = subprocess.run(["zsh", "-ic", "whence -w grok"], capture_output=True, text=True,
                                env=self.env, stdin=subprocess.DEVNULL)
         self.assertIn("grok: function", found.stdout)
+
+
+FAKE_CODEX = textwrap.dedent('''\
+    #!{python}
+    import json, os, sys, tomllib
+    from pathlib import Path
+    HELP = """Codex CLI
+
+    Usage: codex [OPTIONS] [PROMPT]
+           codex [OPTIONS] <COMMAND> [ARGS]
+
+    Commands:
+      exec              Run Codex non-interactively [aliases: e]
+      plugin            Manage Codex plugins
+      resume            Resume a previous interactive session (picker by default; use --last to continue
+                        the most recent)
+
+    Arguments:
+      [PROMPT]
+              Optional user prompt to start the session
+
+    Options:
+      -c, --config <key=value>
+              Override a configuration value
+      -m, --model <MODEL>
+              Model the agent should use
+      -p, --profile <CONFIG_PROFILE_V2>
+              Layer $CODEX_HOME/<name>.config.toml on top of the base user config
+      -s, --sandbox <SANDBOX_MODE>
+              Select the sandbox policy to use when executing model-generated shell commands
+    """
+    args = sys.argv[1:]
+    if args == ["--help"]:
+        print(HELP)
+        sys.exit(0)
+    home = Path(os.environ.get("CODEX_HOME") or Path(os.environ["HOME"]) / ".codex")
+    if args[:3] == ["plugin", "list", "--json"]:
+        listing = json.loads((home / "listing.json").read_text())
+        rest = args[3:]
+        if not os.environ.get("RIG_TEST_CODEX_IGNORES_C"):
+            for flag, value in zip(rest, rest[1:]):
+                key, _, table = value.partition("=")
+                if flag == "-c" and key == "plugins":
+                    states = {{k: v["enabled"] for k, v in tomllib.loads("p=" + table)["p"].items()}}
+                    for plugin in listing["installed"]:
+                        if plugin.get("source", {{}}).get("source") != "remote":
+                            plugin["enabled"] = states.get(plugin["pluginId"], plugin["enabled"])
+        print(json.dumps(listing))
+        sys.exit(0)
+    seen = {{"argv": args, "home": os.environ.get("CODEX_HOME"), "sqlite": os.environ.get("CODEX_SQLITE_HOME"),
+             "claude_env": sorted(k for k in os.environ if k.startswith("CLAUDE"))}}
+    if seen["home"]:
+        plugins, cache = home / "plugins", home / "plugins" / "cache"
+        pins = cache / "rig-pins"
+        seen["links"] = {{e.name: e.is_symlink() for e in home.iterdir()}}
+        seen["plugins"] = {{e.name: e.is_symlink() for e in plugins.iterdir()}}
+        seen["cache"] = {{e.name: e.is_symlink() for e in cache.iterdir()}}
+        seen["pins"] = sorted(str(p.relative_to(pins)) for p in pins.rglob("*") if p.is_file()) if pins.is_dir() else []
+        seen["pin_links"] = [str(p) for p in pins.rglob("*") if p.is_symlink()] if pins.is_dir() else []
+        if os.environ.get("RIG_TEST_CODEX_WRITES"):
+            with open(home / "config.toml", "a") as f:
+                f.write("\\n[tui]\\ntheme = \\"dracula\\"\\n")
+            (home / "made.json").write_text("new")
+            (home / "auth.json").unlink()
+            (home / "auth.json").write_text("refreshed")
+            (cache / "added").mkdir()
+            (cache / "added" / "plugin.txt").write_text("installed in the session")
+    with open(os.environ["RIG_TEST_ARGV"] + ".codex", "a") as f:
+        f.write(json.dumps(seen) + "\\n")
+    sys.exit(int(os.environ.get("RIG_TEST_EXIT", "0")))
+    ''')
+
+USER_CODEX_CONFIG = """\
+model = "gpt-5"
+
+[plugins."a@m"]
+enabled = true
+"""
+
+CODEX_LISTING = {
+    "installed": [
+        {"pluginId": "a@m", "name": "a", "installed": True, "enabled": True},
+        {"pluginId": "b@codexm", "name": "b", "installed": True, "enabled": True},
+        {"pluginId": "x@codexm", "name": "x", "installed": True, "enabled": True},
+        {"pluginId": "pages@remote", "name": "pages", "installed": True, "enabled": True,
+         "source": {"source": "remote", "id": "plugin_connector_1"}},
+    ],
+    "available": [{"pluginId": "c@codexm", "name": "c"}],
+}
+
+
+class Codex(RigCase):
+    """CODEX: launching Codex with a Codex home of its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_rigs(BASIC_RIGS)
+        self.write_installed("a@m", "b@m", "c@n")
+        fake = self.bin / "codex"
+        fake.write_text(FAKE_CODEX.format(python=sys.executable))
+        fake.chmod(0o755)
+        self.codex = self.home / ".codex"
+        (self.codex / "sessions").mkdir(parents=True)
+        (self.codex / "plugins" / "cache" / "codexm").mkdir(parents=True)
+        (self.codex / "plugins" / "data").mkdir()
+        (self.codex / "auth.json").write_text("token")
+        (self.codex / "state_5.sqlite").write_text("db")
+        (self.codex / "config.toml").write_text(USER_CODEX_CONFIG)
+        (self.codex / "listing.json").write_text(json.dumps(CODEX_LISTING))
+        self.claude_settings = self.home / ".claude" / "settings.json"
+        self.claude_settings.write_text(json.dumps({"enabledPlugins": {"a@m": True}}))
+
+    def codex_calls(self) -> list[dict]:
+        path = Path(f"{self.argv_log}.codex")
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def launched(self) -> dict:
+        calls = self.codex_calls()
+        self.assertEqual(len(calls), 1, calls)
+        return calls[0]
+
+    def states(self, seen: dict) -> dict[str, bool]:
+        """The plugins the launch's `-c plugins={…}` turns on or off."""
+        import tomllib
+        argv = seen["argv"]
+        self.assertEqual(argv[0], "-c")
+        key, _, table = argv[1].partition("=")
+        self.assertEqual(key, "plugins")
+        return {k: v["enabled"] for k, v in tomllib.loads("p=" + table)["p"].items()}
+
+    def checkout(self, name: str = "b") -> Path:
+        ckout = self.home / "src" / name
+        (ckout / ".claude-plugin").mkdir(parents=True)
+        (ckout / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": name}))
+        (ckout / "skills" / "go").mkdir(parents=True)
+        (ckout / "skills" / "go" / "SKILL.md").write_text("go")
+        return ckout
+
+    def test_tool_02_launches_codex_with_the_rigs(self):
+        result = self.rig("codex", "use", "web", "-m", "gpt-5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = self.launched()
+        self.assertEqual(seen["argv"][2:], ["-m", "gpt-5"])
+        self.assertIn("rig: base + web", result.stderr)
+        self.assertIn("tool: Codex", result.stderr)
+        self.assertEqual(self.claude_calls(), [])
+
+    def test_tool_02_launches_the_default_rigs_with_no_arguments(self):
+        self.rig("codex")
+        self.assertEqual(self.states(self.launched()), {"a@m": True, "b@codexm": True, "x@codexm": False})
+
+    def test_codex_03_rig_plugins_on_by_name_and_every_other_install_off(self):
+        self.rig("codex", "use", "web", "hi")
+        seen = self.launched()
+        self.assertEqual(self.states(seen), {"a@m": True, "b@codexm": True, "x@codexm": False})
+        self.assertEqual(seen["argv"][2:], ["hi"])
+        self.assertEqual((self.codex / "config.toml").read_text(), USER_CODEX_CONFIG)
+
+    def test_codex_01_the_launch_has_a_codex_home_of_its_own(self):
+        self.rig("codex", "hi")
+        seen = self.launched()
+        home = Path(seen["home"])
+        self.assertEqual(home, self.home / ".rig" / "codex" / "1")
+        self.assertEqual(seen["links"], {"sessions": True, "auth.json": True, "state_5.sqlite": True,
+                                         "config.toml": True, "listing.json": True, "plugins": False})
+        self.assertEqual(seen["plugins"], {"cache": False, "data": True})
+        self.assertEqual(seen["cache"], {"codexm": True})
+        self.assertEqual(seen["sqlite"], str(self.codex))
+        self.assertFalse(home.exists())
+
+    def test_codex_01_the_environments_sqlite_home_is_kept(self):
+        self.rig("codex", "hi", env={"CODEX_SQLITE_HOME": "/elsewhere"})
+        self.assertEqual(self.launched()["sqlite"], "/elsewhere")
+
+    def test_codex_01_a_later_launch_reuses_the_path_and_a_running_one_takes_the_next(self):
+        import fcntl
+        self.rig("codex", "hi")
+        root = self.home / ".rig" / "codex"
+        with (root / "1.lock").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.rig("codex", "hi")
+        self.rig("codex", "hi")
+        self.assertEqual([Path(call["home"]) for call in self.codex_calls()], [root / "1", root / "2", root / "1"])
+
+    def test_codex_02_a_loaded_pin_is_copied_under_rig_pins(self):
+        ckout = self.checkout()
+        subprocess.run(["git", "init", "-q", str(ckout)], check=True)
+        (ckout / ".gitignore").write_text("scratch.txt\n")
+        (ckout / "scratch.txt").write_text("ignored")
+        (ckout / "linked.md").symlink_to(ckout / "skills" / "go" / "SKILL.md")
+        away = self.home / "work"
+        away.mkdir()
+        self.rig("pin", str(ckout))
+        result = self.rig("codex", "hi", cwd=away)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = self.launched()
+        self.assertEqual(seen["pins"], ["b/local/.claude-plugin/plugin.json", "b/local/.gitignore",
+                                        "b/local/linked.md", "b/local/skills/go/SKILL.md"])
+        self.assertEqual(seen["pin_links"], [])
+        self.assertEqual(seen["cache"], {"codexm": True, "rig-pins": False})
+        self.assertEqual(self.states(seen), {"a@m": True, "b@codexm": False, "x@codexm": False, "b@rig-pins": True})
+        self.assertIn("📌 b  ~/src/b", result.stderr)
+        self.assertNotIn("not installed in Codex", result.stderr)
+
+    def test_codex_02_a_checkout_outside_git_is_copied_whole_less_git(self):
+        ckout = self.checkout()
+        (ckout / ".git").mkdir()
+        (ckout / ".git" / "HEAD").write_text("ref")
+        away = self.home / "work"
+        away.mkdir()
+        self.rig("pin", str(ckout))
+        self.rig("codex", "hi", cwd=away)
+        self.assertEqual(self.launched()["pins"], ["b/local/.claude-plugin/plugin.json", "b/local/skills/go/SKILL.md"])
+
+    def test_codex_03_remote_plugins_are_left_to_codex_and_named(self):
+        result = self.rig("codex", "hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("pages@remote", self.states(self.launched()))
+        self.assertIn("left to Codex, which takes no override for its remote plugins: pages", result.stderr)
+
+    def test_codex_04_an_override_codex_ignores_stops_the_launch(self):
+        result = self.rig("codex", "hi", env={"RIG_TEST_CODEX_IGNORES_C": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Codex didn't take the plugin settings", result.stderr)
+        self.assertIn("x@codexm (on)", result.stderr)
+        self.assertEqual(self.codex_calls(), [])
+        self.assertEqual([p.name for p in (self.home / ".rig" / "codex").iterdir()], ["1.lock"])
+
+    def test_codex_05_a_plugin_codex_hasnt_installed_is_named_with_its_install(self):
+        result = self.rig("codex", "use", "web", "hi")
+        self.assertIn("not installed in Codex, so not loaded: c@codexm; `codex plugin add <plugin>` installs one",
+                      result.stderr)
+        listing = {**CODEX_LISTING, "available": []}
+        (self.codex / "listing.json").write_text(json.dumps(listing))
+        result = self.rig("codex", "use", "web", "hi")
+        self.assertIn("not installed in Codex, so not loaded: c@n;", result.stderr)
+        self.assertNotIn("not installed in Codex", self.rig("codex", "hi").stderr)
+
+    def test_codex_06_what_the_session_wrote_comes_back(self):
+        self.env["RIG_TEST_CODEX_WRITES"] = "1"
+        self.env["RIG_TEST_EXIT"] = "3"
+        result = self.rig("codex", "hi")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertEqual((self.codex / "config.toml").read_text(), USER_CODEX_CONFIG + '\n[tui]\ntheme = "dracula"\n')
+        self.assertEqual((self.codex / "made.json").read_text(), "new")
+        self.assertEqual((self.codex / "auth.json").read_text(), "refreshed")
+        self.assertEqual((self.codex / "plugins" / "cache" / "added" / "plugin.txt").read_text(), "installed in the session")
+        self.assertFalse((self.codex / "plugins" / "cache" / "rig-pins").exists())
+        self.assertEqual([p.name for p in (self.home / ".rig" / "codex").iterdir()], ["1.lock"])
+
+    def test_codex_07_sandbox_is_codexs_own(self):
+        self.rig("codex", "--sandbox", "read-only", "hi")
+        self.assertEqual(self.launched()["argv"][2:], ["--sandbox", "read-only", "hi"])
+
+    def test_codex_08_claude_settings_and_environment_are_left_alone(self):
+        before = self.claude_settings.read_text()
+        self.rig("codex", "hi")
+        self.assertEqual(self.claude_settings.read_text(), before)
+        self.assertEqual(self.launched()["claude_env"], [])
+
+    def test_tool_03_a_codex_command_runs_unchanged(self):
+        self.rig("codex", "exec", "hi")
+        self.rig("codex", "e", "hi")
+        self.assertEqual([(call["argv"], call["home"]) for call in self.codex_calls()],
+                         [(["exec", "hi"], None), (["e", "hi"], None)])
+
+    def test_tool_04_an_option_codex_doesnt_take_is_refused(self):
+        result = self.rig("codex", "--nope")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("neither rig nor Codex takes it", result.stderr)
+        self.assertEqual(self.codex_calls(), [])
+
+    def test_tool_05_install_makes_codex_run_rig(self):
+        result = self.rig("install-cli")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snippet = (self.home / ".zsh" / "rig.zsh").read_text()
+        self.assertIn('codex() { rig codex "$@" }', snippet)
+        self.assertIn('claude() { rig claude "$@" }', snippet)
+        found = subprocess.run(["zsh", "-ic", "whence -w codex"], capture_output=True, text=True,
+                               env=self.env, stdin=subprocess.DEVNULL)
+        self.assertIn("codex: function", found.stdout)
+        self.assertIn("✓ claude runs rig", self.rig("doctor").stdout)
 
 
 if __name__ == "__main__":
