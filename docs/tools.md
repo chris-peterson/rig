@@ -1,17 +1,41 @@
 # Supported tools
 
-rig launches three coding agents. **Claude Code** is the one it was built for
-and the default. **Grok Build** and **Codex** get the same rigs, folder rules,
+rig launches three coding agents, **Claude Code**, **Grok Build**, and
+**Codex**, and assumes none of them. Each gets the same rigs, folder rules,
 picker, and pins, with the differences below.
 
 | Tool | Launch | Tested with |
 | --- | --- | --- |
-| Claude Code | `claude`, or `rig` | Claude Code 2.1.329 |
+| Claude Code | `claude`, or `rig claude` | Claude Code 2.1.329 |
 | Grok Build | `grok`, or `rig grok` | grok 1.0.92 |
 | Codex | `codex`, or `rig codex` | Codex 0.172.0 |
 
 Each launch runs one tool. Your rigs, `~/.rig/rigs.yml`, and your pins are the
-same for all three.
+same for all three, so the picker's graph is the same on every tool's tab.
+Nothing yet calls for a rig or a pin to differ by tool; should that change, the
+tabs are where it will show.
+
+## Choosing the tool
+
+Typing `claude`, `grok`, or `codex` says which tool you want, so rig launches it
+without asking. `rig` on its own doesn't, so rig looks for the three on your
+PATH:
+
+- **One found**: rig launches it. The picker, when it opens, shows that tool's
+  tab alone, marked `detected`.
+- **More than one**: the picker opens, even for a launch with arguments such as
+  `rig use web`, with a tab for each tool across the top. `t` moves to the next
+  tab, or click one; the tab you launched with last starts selected.
+- **None**: rig stops, naming the commands it looked for.
+
+![The picker with a tab for each tool on PATH](resources/picker-tools.svg)
+
+With more than one tool and no terminal to ask at, as in a script, rig stops and
+names `rig claude`, `rig codex`, and so on; name the tool there. The same goes
+for `rig use none`. A launch's options narrow the choice: `rig -m gpt-5` offers
+only the tools that take `-m`. A tool's own command, such as `rig mcp list`,
+runs the tool that has it, and asks you to name the tool when more than one
+does.
 
 ## What each tool gets
 

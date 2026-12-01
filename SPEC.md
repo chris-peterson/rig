@@ -2,7 +2,10 @@
 
 rig launches Claude Code, Grok Build, or Codex with a chosen set of plugins (a rig),
 loads pinned local plugin checkouts into every launch, and can run a Claude
-Code session inside Claude Code's sandbox.
+Code session inside Claude Code's sandbox. It assumes none of the three: a
+launch through `claude`, `grok`, or `codex` names its tool, and a launch
+through `rig` finds the tools on PATH and, where there's more than one, lets
+the user choose.
 
 Requirements use [EARS syntax](https://alistairmavin.com/ears). Each is one of:
 Ubiquitous (`The <system> shall …`), State-Driven (`While …`), Event-Driven
@@ -32,8 +35,12 @@ below its category's heading, so every requirement has a linkable anchor
 - **sandbox**: Claude Code's sandbox for Bash commands, which a launch can turn
   on.
 - **launch**: one start of a tool through rig.
-- **tool**: the coding agent a launch starts: Claude Code, Grok Build when the
-  launch is `rig grok`, or Codex when it is `rig codex`.
+- **tool**: the coding agent a launch starts: Claude Code, Grok Build, or
+  Codex. A launch *names* its tool when it runs as `rig claude`, `rig grok`, or
+  `rig codex`, as the `claude`, `grok`, and `codex` shell functions do; a
+  launch as `rig` alone *offers* the tools it finds on PATH.
+- **tool tabs**: the row of tools across the top of the picker, one tab for
+  each tool the launch offers.
 - **switch**: moving a session to other rigs, carrying its conversation over.
 
 ## Requirements
@@ -414,9 +421,10 @@ _Retired 2026-11-24: moved to [TOOL-03](#tool-03). The ID is not reused._
 #### `LAUNCH-05`
 When an interactive launch has arguments and no `--select`, the system shall
 launch without the picker, whatever it has to install or pins to choose, each
-pin loading as the picker would offer it, unless it skips a pin it would
-otherwise load because the working directory is in or above its checkout: then
-it shall open the picker first, with PIN-07's warning. When the picker opens on
+pin loading as the picker would offer it, unless it offers more than one tool
+(TOOL-07), or skips a pin it would otherwise load because the working
+directory is in or above its checkout: then it shall open the picker first,
+with PIN-07's warning for such a pin. When the picker opens on
 a launch with a plugin to install or a pin to choose, it shall start with its
 cursor on the first pin to choose, else the first plugin to install, and a
 notice naming each pin the rigs leave out that has an installed copy, and the
@@ -429,7 +437,8 @@ exit status.
 
 #### `LAUNCH-07`
 Where a launch passes `--select`, the system shall first show a picker headed
-`rig select` with the command line that opened it: the plugins against the rigs as
+`rig select` with the command line that opened it, under the tool tabs
+(TOOL-09): the plugins against the rigs as
 `rig list --graph` shows them, with `full` among the rigs, each row on one line,
 marking under each rig whether the launch loads it whole or in part, with one
 cursor on a rig's name or a plugin's row that the arrow keys, `h`, `j`, `k`,
@@ -544,29 +553,69 @@ pick or start a conversation.
 The tool a launch starts
 
 #### `TOOL-01`
-The system shall launch Claude Code unless the user runs `rig grok` or `rig
-codex`, reading the same rig definitions and pins whichever tool a launch
-starts.
+The system shall launch the tool a launch names, or else the one it offers or
+the user chooses, reading the same rig definitions and pins whichever tool a
+launch starts.
+
+> Rationale: nothing yet calls for a rig's plugins, or a pin, to differ by
+> tool, so every tool reads the same ones and the picker's graph is the same on
+> every tab. The tool tabs leave room for that to change: a later revision may
+> let a rig, a default, or a pin apply to some tools and not others, shown on
+> the tabs it applies to.
 
 #### `TOOL-02`
 When the user runs `rig claude`, `rig grok`, or `rig codex`, the system shall
-treat the arguments that follow as arguments to `rig`, launching that tool with the
-default rigs when none follow.
+treat the arguments that follow as arguments to `rig`, launching that tool
+without asking which, with the default rigs when none follow.
 
 #### `TOOL-03`
 When the first argument is a command the tool's `--help` lists, the system
-shall run the tool with the arguments unchanged, without loading a rig.
+shall run the tool with the arguments unchanged, without loading a rig; for a
+launch as `rig`, the tool is the one on PATH whose `--help` lists it.
 
 #### `TOOL-04`
 If a launch's arguments carry, before any `--`, an option that neither rig nor
 the tool's `--help` lists, then the system shall refuse the launch before the
-picker opens, naming the option.
+picker opens, naming the option; a launch as `rig` offers only the tools that
+take each of its options, and is refused when none does.
 
 #### `TOOL-05`
 Where no other shell function defines `claude`, the install shall make `claude`
 run `rig claude`; where Grok Build is on PATH and no other shell function
 defines `grok`, make `grok` run `rig grok`; and where Codex is on PATH and no
 other shell function defines `codex`, make `codex` run `rig codex`.
+
+#### `TOOL-06`
+When a launch runs as `rig`, the system shall offer each tool it launches that
+is on PATH, in the order Claude Code, Grok Build, Codex, launching the one it
+offers without asking where it offers only one; where none is on PATH, it shall
+refuse the launch, naming the three commands it looks for.
+
+#### `TOOL-07`
+When an interactive launch as `rig` offers more than one tool, the system shall
+open the picker so the user chooses the tool, whatever the launch's arguments,
+with the tab of the tool rig launched last selected, else the first tool it
+offers.
+
+> Rationale: a launch as `rig` doesn't say which tool it wants, so rig shouldn't
+> assume one; a launch through `claude`, `grok`, or `codex` already did.
+
+#### `TOOL-08`
+If a launch as `rig` offers more than one tool, and no one is at a terminal to
+choose or the launch names `none`, then the system shall refuse the launch,
+naming `rig <tool>` for each tool it offers.
+
+#### `TOOL-09`
+The picker shall show a tab for each tool the launch offers above the graph,
+the chosen tool's tab selected, choosing a tool on `t`, which moves to the next
+tab and wraps, or a click on its tab; where the launch names its tool or offers
+only one, it shall show that tool's tab alone and read-only, marked `detected`
+when rig found it on PATH.
+
+#### `TOOL-10`
+If the first argument of a launch as `rig` is a command the `--help` of more
+than one tool on PATH lists, then the system shall refuse it, naming
+`rig <tool> <command>` for each.
 
 ### `CLAUDE`
 Launching Claude Code
@@ -754,7 +803,7 @@ _Retired 2026-11-24: moved to [TOOL-05](#tool-05). The ID is not reused._
 When the user runs `rig` with no arguments and someone is at a terminal, the
 system shall launch as `rig --select` does, opening first-run setup first when
 no rigs are defined; with no one at a terminal, it shall print its usage without
-launching Claude Code.
+launching a tool.
 
 #### ~~`SHELL-06`~~
 ~~When the user runs `rig claude`, the system shall treat the arguments that~~
@@ -767,7 +816,8 @@ Tab completion
 
 #### `TAB-01`
 When the user completes the first argument of `rig`, the system shall offer
-rig's commands together with Claude Code's subcommands.
+rig's commands and the tools it launches that are on PATH; after `claude`, or
+as `claude`'s first argument, it shall offer Claude Code's subcommands too.
 
 #### `TAB-02`
 Where `claude` runs rig, the system shall complete `claude` as it completes

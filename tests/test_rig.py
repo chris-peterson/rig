@@ -21,7 +21,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-KEYS = {"space": b" ", "tab": b"\t", "enter": b"\r", "escape": b"\x1b", "down": b"\x1b[B", "s": b"s", "q": b"q", "d": b"d", "e": b"e", "x": b"x", "g": b"g", "h": b"h", "l": b"l"}
+KEYS = {"space": b" ", "tab": b"\t", "enter": b"\r", "escape": b"\x1b", "down": b"\x1b[B", "s": b"s", "q": b"q", "d": b"d", "e": b"e", "x": b"x", "g": b"g", "h": b"h", "l": b"l", "t": b"t"}
 ALT_SCREEN = b"\x1b[?1049h"
 
 REPO = Path(__file__).resolve().parent.parent
@@ -651,9 +651,9 @@ class Switch(RigCase):
 
     def test_switch_06_carried_arguments(self):
         rig = load_rig()
-        rig._CLAUDE_HELP.append((set(), {"--plugin-dir": rig.VALUE, "--add-dir": rig.VALUES, "-d": rig.OPTIONAL,
-                                         "--debug": rig.OPTIONAL, "-r": rig.OPTIONAL, "--resume": rig.OPTIONAL,
-                                         "--session-id": rig.VALUE, "-w": rig.OPTIONAL, "--bare": rig.FLAG}))
+        rig._CLAUDE_HELP["claude"] = (set(), {"--plugin-dir": rig.VALUE, "--add-dir": rig.VALUES, "-d": rig.OPTIONAL,
+                                              "--debug": rig.OPTIONAL, "-r": rig.OPTIONAL, "--resume": rig.OPTIONAL,
+                                              "--session-id": rig.VALUE, "-w": rig.OPTIONAL, "--bare": rig.FLAG})
         self.assertEqual(rig.carried_args(["--plugin-dir=/m", "--debug", "hooks", "go", "--bare"]),
                          ["--plugin-dir=/m", "--debug", "hooks", "--bare"])
         self.assertEqual(rig.carried_args(["-d", "--add-dir", "a", "b", "--plugin-dir", "-weird", "--", "--bare"]),
@@ -2322,7 +2322,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self._home
         self._tmp.cleanup()
 
-    def running(self, selected=("web",), confirm=False):
+    def running(self, selected=("web",), confirm=False, **tools):
         pin = lambda name: {"plugin": name, "path": f"/src/{name}", "pinned_at": "2026-01-01T00:00:00+00:00"}
         pins = [pin("inrig"), pin("here"), pin("outside")]
         self.rig.write_pins(pins)
@@ -2335,7 +2335,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             if confirm else ("", None)
         self.notice = notice
         app = self.rig.select_app(plan_for, columns, self.INSTALLED, pins, initial, False, "rig --select", notice, focus,
-                                  confirm)
+                                  confirm, **tools)
         self.layout = app.LAYOUT
         return app, app.run_test(size=(110, 30))
 
@@ -2402,6 +2402,49 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             await pilot.press("g")
         self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
+
+    def tabs(self, app) -> list[str]:
+        from textual.widgets import Tab
+        return [str(tab.label) for tab in app.query(Tab)]
+
+    async def test_tool_09_a_tab_for_each_tool_t_and_a_click_choose(self):
+        app, running = self.running(tools=["claude", "grok", "codex"], tool="grok", detected=True)
+        async with running as pilot:
+            await pilot.pause()
+            self.assertEqual(self.tabs(app), ["Claude Code", "Grok Build", "Codex"])
+            self.assertEqual(app.query_one("#tools").active, "tool-grok")
+            self.assertFalse(app.query_one("#sandbox").display)
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.tool, "codex")
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.tool, "claude")
+            self.assertTrue(app.query_one("#sandbox").display)
+            await pilot.click("#tool-codex")
+            await pilot.pause()
+            self.assertEqual(app.tool, "codex")
+            await pilot.press("g")
+        self.assertEqual(app.tool, "codex")
+        self.assertEqual(app.return_value[0], ["web"])
+
+    async def test_tool_09_one_tool_shows_alone_read_only_marked_detected(self):
+        app, running = self.running(tools=["codex"], tool="codex", detected=True)
+        async with running as pilot:
+            await pilot.pause()
+            self.assertEqual(self.tabs(app), ["Codex  detected"])
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.tool, "codex")
+            await pilot.press("g")
+        self.assertEqual(app.tool, "codex")
+
+    async def test_tool_09_a_named_tool_shows_alone_unmarked(self):
+        app, running = self.running(tools=["claude"], tool="claude", detected=False)
+        async with running as pilot:
+            await pilot.pause()
+            self.assertEqual(self.tabs(app), ["Claude Code"])
+            self.assertTrue(app.query_one("#sandbox").display)
 
     async def test_launch_05_q_cancels(self):
         app, running = self.running(confirm=True)
@@ -2878,6 +2921,29 @@ class CompletionParity(unittest.TestCase):
             self.assertEqual(self.complete("use", "web", "tools", "full,"), ["IPREFIX=full,"])
             self.assertEqual(self.complete("use", "nope,"), ["_default", "IPREFIX="])
             self.assertEqual(self.complete("use", "web", "-p", ""), ["_default", "IPREFIX="])
+
+    def test_tab_01_the_first_argument_offers_commands_and_the_tools_on_path(self):
+        stubs = self.STUBS.replace("_default() {", "_describe() { print -rl -- ${${(P)${@[-1]}}%%:*} }\n"
+                                   "_rig_help_commands() { print -r -- $1 }\n_default() {")
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
+            for tool in ("claude", "codex"):
+                (Path(tools) / tool).write_text("#!/bin/sh\n")
+                (Path(tools) / tool).chmod(0o755)
+            script = self.rig.ZSH_COMPLETION.replace('\n_rig "$@"\n', "\n") + stubs
+            run = lambda service, *words: subprocess.run(
+                ["zsh", "-f", "-c", script.replace("service=rig", f"service={service}"), "zsh", service, *words],
+                capture_output=True, text=True, env={**os.environ, "HOME": home, "PATH": f"{tools}:/bin:/usr/bin"}
+            ).stdout.splitlines()
+            offered = run("rig", "")
+            self.assertIn("claude", offered)
+            self.assertIn("codex", offered)
+            self.assertNotIn("grok", offered)
+            self.assertIn("use", offered)
+            self.assertNotIn("_rig_claude_cmds", offered)
+            self.assertIn("_rig_claude_cmds", run("rig", "claude", ""))
+            self.assertNotIn("codex", run("rig", "claude", ""))
+            self.assertIn("_rig_claude_cmds", run("claude", ""))
+            self.assertNotIn("_rig_claude_cmds", run("rig", "codex", ""))
 
     def test_tab_06_launch_flags(self):
         with tempfile.TemporaryDirectory() as home:
@@ -3417,6 +3483,92 @@ class Codex(RigCase):
                                env=self.env, stdin=subprocess.DEVNULL)
         self.assertIn("codex: function", found.stdout)
         self.assertIn("✓ claude runs rig", self.rig("doctor").stdout)
+
+
+class ToolChoice(RigCase):
+    """TOOL-06..10: a launch as `rig` offers the tools on PATH, and the user chooses among more than one."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_rigs(BASIC_RIGS)
+        self.write_installed("a@m", "b@m", "c@n")
+        fake = self.bin / "codex"
+        fake.write_text(FAKE_CODEX.format(python=sys.executable))
+        fake.chmod(0o755)
+        codex = self.home / ".codex"
+        (codex / "plugins" / "cache").mkdir(parents=True)
+        (codex / "config.toml").write_text(USER_CODEX_CONFIG)
+        (codex / "listing.json").write_text(json.dumps(CODEX_LISTING))
+
+    def codex_calls(self) -> list[list[str]]:
+        path = Path(f"{self.argv_log}.codex")
+        return [json.loads(line)["argv"] for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_tool_06_one_tool_on_path_launches_without_asking(self):
+        (self.bin / "codex").unlink()
+        result = self.rig("-p", "hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.claude_calls()), 1)
+        self.assertEqual((self.home / ".rig" / "tool").read_text(), "claude\n")
+
+    def test_tool_06_no_tool_on_path_is_refused(self):
+        result = self.rig("-p", "hi", env={"PATH": str(self.home / "empty")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("none of the tools rig launches is on PATH: claude, grok, codex", result.stderr)
+
+    def test_tool_02_a_named_tool_launches_without_asking(self):
+        result = self.rig("codex", "hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.codex_calls()), 1)
+        self.assertEqual(self.claude_calls(), [])
+
+    def test_tool_08_more_than_one_tool_and_no_terminal_is_refused(self):
+        result = self.rig("-p", "hi")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("the launch must name one: rig claude, rig codex", result.stderr)
+        self.assertEqual((self.claude_calls(), self.codex_calls()), ([], []))
+
+    def test_tool_08_none_with_more_than_one_tool_is_refused(self):
+        status, output = self.rig_tty("use", "none")
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("name it: rig claude use none, rig codex use none", output)
+
+    def test_tool_04_an_option_only_one_tool_takes_offers_that_tool(self):
+        result = self.rig("-m", "gpt-5", "hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.codex_calls()[-1][-3:], ["-m", "gpt-5", "hi"])
+        self.assertEqual(self.claude_calls(), [])
+
+    def test_tool_04_an_option_no_tool_takes_is_refused(self):
+        result = self.rig("--nope")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown option --nope; neither rig nor Claude Code or Codex takes it", result.stderr)
+
+    def test_tool_03_a_command_one_tool_lists_runs_that_tool(self):
+        self.rig("exec", "hi")
+        self.rig("mcp", "list")
+        self.assertEqual(self.codex_calls(), [["exec", "hi"]])
+        self.assertEqual(self.claude_calls(), [["mcp", "list"]])
+
+    def test_tool_10_a_command_more_than_one_tool_lists_is_refused(self):
+        result = self.rig("plugin", "list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("name the tool: rig claude plugin, rig codex plugin", result.stderr)
+
+    def test_tool_07_the_picker_opens_to_choose_and_t_moves_to_the_next_tool(self):
+        status, output = self.rig_tty("use", "web", "hi", keys=["t", "g"])
+        self.assertEqual(status, 0, output)
+        self.assertIn("Claude Code", output)
+        self.assertEqual(self.claude_calls(), [])
+        self.assertEqual(self.codex_calls()[-1][-1], "hi")
+        self.assertEqual((self.home / ".rig" / "tool").read_text(), "codex\n")
+
+    def test_tool_07_the_picker_starts_on_the_tool_launched_last(self):
+        (self.home / ".rig" / "tool").write_text("codex\n")
+        status, output = self.rig_tty("hi there", keys=["g"])
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.codex_calls()[-1][-1], "hi there")
+        self.assertEqual(self.claude_calls(), [])
 
 
 if __name__ == "__main__":

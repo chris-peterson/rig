@@ -111,8 +111,9 @@ terminal's equivalent) to edit `rigs.yml` directly.
 
 ## Picking at launch
 
-`rig` alone, or `--select` with any launch, opens a picker before Claude Code
-starts:
+`rig` alone, or `--select` with any launch, opens a picker before the tool
+starts, with the tool's tab across the top (see
+[Choosing the tool](/tools#choosing-the-tool)):
 
 ![The picker with base, infra, and web loading](resources/picker.svg)
 

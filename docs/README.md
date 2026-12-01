@@ -1,6 +1,6 @@
 # rig
 
-**Switch Claude Code between groups of plugins.**
+**Switch Claude Code, Grok Build, or Codex between groups of plugins.**
 
 Claude Code loads every plugin you've enabled into every session. rig lets you
 name a group of plugins once, as a **rig**, and launch with the rigs the work
