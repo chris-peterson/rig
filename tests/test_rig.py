@@ -2370,9 +2370,9 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         os.environ["HOME"] = self._home
         self._tmp.cleanup()
 
-    def running(self, selected=("web",), confirm=False, **tools):
+    def running(self, selected=("web",), confirm=False, extra=(), **tools):
         pin = lambda name: {"plugin": name, "path": f"/src/{name}", "pinned_at": "2026-01-01T00:00:00+00:00"}
-        pins = [pin("inrig"), pin("here"), pin("outside")]
+        pins = [pin("inrig"), pin("here"), pin("outside"), *map(pin, extra)]
         self.rig.write_pins(pins)
         plan_for = lambda names, *picks: self.rig.plan(names, self.RIGS, set(self.INSTALLED), pins, Path("/src/here"), *picks)
         columns = [{"name": name, "default": name == "web",
@@ -2407,6 +2407,21 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             if piece == column and text.strip():
                 return at + 1
             at += self.rig.cells(text)
+
+    def name_style(self, app, name: str) -> str:
+        """The style on a plugin's name in the picker's graph."""
+        line = next(line for line in app.query_one("#graph").render().split("\n") if f" {name}" in line.plain)
+        at = line.plain.index(name)
+        return " ".join(str(span.style) for span in line.spans if span.start <= at < span.end)
+
+    async def test_pin_15_a_pin_with_no_installed_copy_shows_loading(self):
+        app, running = self.running(extra=("mod",))
+        async with running as pilot:
+            await pilot.pause()
+            self.assertNotIn(self.rig.MUTED, self.name_style(app, "mod"))
+            self.assertIn(self.rig.MUTED, self.name_style(app, "outside@m"))
+            app.pin_choices["/src/mod"] = False
+            self.assertIn(self.rig.MUTED, self.name_style(app, "mod"))
 
     async def test_launch_05_opened_unasked_says_why_with_the_cursor_on_the_pin(self):
         app, running = self.running(confirm=True)
@@ -3294,6 +3309,9 @@ FAKE_CODEX = textwrap.dedent('''\
         sys.exit(0)
     home = Path(os.environ.get("CODEX_HOME") or Path(os.environ["HOME"]) / ".codex")
     if args[:3] == ["plugin", "list", "--json"]:
+        if os.environ.get("RIG_TEST_CODEX_LIST_DELAY"):
+            import time
+            time.sleep(float(os.environ["RIG_TEST_CODEX_LIST_DELAY"]))
         listing = json.loads((home / "listing.json").read_text())
         rest = args[3:]
         if not os.environ.get("RIG_TEST_CODEX_IGNORES_C"):
@@ -3532,6 +3550,14 @@ class Codex(RigCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("didn't list Codex's plugins", result.stderr)
         self.assertEqual(self.codex_calls(), [])
+
+    def test_codex_09_a_slow_listing_says_rig_is_waiting(self):
+        result = self.rig("codex", "hi")
+        self.assertNotIn("waiting on `codex plugin list`", result.stderr)
+        result = self.rig("codex", "hi", env={"RIG_TEST_CODEX_LIST_DELAY": str(load_rig().CODEX_LIST_NOTICE + 0.5)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rig: waiting on `codex plugin list`", result.stderr)
+        self.assertEqual(len(self.codex_calls()), 2)  # each launch started Codex
 
     def test_codex_07_sandbox_is_codexs_own(self):
         self.rig("codex", "--sandbox", "read-only", "hi")

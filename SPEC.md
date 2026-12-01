@@ -814,6 +814,16 @@ own option, with its value.
 While a launch starts Codex, the system shall leave Claude Code's settings
 files unchanged and set no Claude Code environment variable.
 
+#### `CODEX-09`
+While a launch waits on `codex plugin list --json` for more than two seconds,
+the system shall say it's waiting on that listing; where the listing hasn't
+finished after five minutes, it fails as CODEX-04 says.
+
+> Rationale: the listing fetches the remote plugins that come with the user's
+> account. On Codex 0.172.0 one call took 85 seconds where repeat calls took
+> under one (2026-12-01); a 60-second limit stopped that launch after showing
+> nothing past `tool: Codex`, so it looked hung.
+
 ### `SHELL`
 Shell integration
 

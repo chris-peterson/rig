@@ -1043,13 +1043,28 @@ def codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
 
 
+CODEX_LIST_NOTICE = 2  # CODEX-09: seconds a launch waits on Codex's plugin listing before saying so
+CODEX_LIST_LIMIT = 300  # CODEX-09: seconds before CODEX-04 stops the launch
+
+
 def codex_listing(env: dict[str, str], override: list[str] = ()) -> dict:
     """What `codex plugin list --json` reports: the plugins Codex has installed from a marketplace, the remote ones
     that come with the user's account, and those its marketplaces offer."""
     try:
-        result = subprocess.run([CODEX, "plugin", "list", "--json", *override], capture_output=True, text=True,
-                                env={**os.environ, **env}, stdin=subprocess.DEVNULL, timeout=60)
-        listing = json.loads(result.stdout)
+        listed = subprocess.Popen([CODEX, "plugin", "list", "--json", *override], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, env={**os.environ, **env}, stdin=subprocess.DEVNULL)
+        try:
+            stdout, _ = listed.communicate(timeout=CODEX_LIST_NOTICE)
+        except subprocess.TimeoutExpired:
+            print("rig: waiting on `codex plugin list`, which can take a minute fetching your account's plugins",
+                  file=sys.stderr, flush=True)
+            try:
+                stdout, _ = listed.communicate(timeout=CODEX_LIST_LIMIT - CODEX_LIST_NOTICE)
+            except subprocess.TimeoutExpired:
+                listed.kill()
+                listed.communicate()
+                raise
+        listing = json.loads(stdout)
         installed = [p for p in listing.get("installed", []) if p.get("installed", True)]
         remote = [p for p in installed if (p.get("source") or {}).get("source") == "remote"]
         return {"installed": [p for p in installed if p not in remote], "remote": remote,
@@ -1816,7 +1831,9 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     lines[1].append(" " * cells(text))
             for index, plugin_id in enumerate(layout.rows):
                 line = Text()
-                loaded = any(p == plugin_id or p.split("@")[0] == plugin_id for p in current.sources)
+                offer = app.offer(plugin_id)
+                loaded = any(p == plugin_id or p.split("@")[0] == plugin_id for p in current.sources) \
+                    or bool(offer and offer.alone and app.load(offer))
                 for text, column in layout.row(index):
                     if column == -1:
                         style = "" if loaded else MUTED

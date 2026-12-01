@@ -149,7 +149,8 @@ left to Codex, which takes no override for its remote plugins: pages, sites
 Codex's remote plugins, the ones that come with your OpenAI account, take no
 override, so they stay as Codex has them. If Codex ever stops taking the
 override, rig stops the launch and says so, rather than start a session with
-the wrong plugins.
+the wrong plugins. Codex's plugin listing fetches your account's plugins, and
+can take a minute; rig says when it's waiting on it.
 
 **Each launch has a Codex home of its own.** Codex loads plugins only from
 `~/.codex/plugins/cache`, and has no flag like Claude Code's `--plugin-dir`. So
@@ -164,8 +165,10 @@ link, so rig copies the checkout's files (the ones git doesn't ignore, without
 `.git`) into the launch's Codex home as `<plugin>@rig-pins`. An edit to the
 checkout reaches the next launch without pinning again; it doesn't reach a
 session already running. Codex keeps a pin's hook trust apart from the released
-copy's, and asks you to review a pin's hooks again after you change the
-checkout. Codex turns a plugin's `commands/` into skills only when it installs
+copy's, and asks you to review a pin's hooks again after any change to the
+checkout, even one that leaves the hooks alone: its trust covers the plugin's
+whole contents. Until you do, each of those hooks reports `plugin contents
+changed; hook approval required` instead of running. Codex turns a plugin's `commands/` into skills only when it installs
 the plugin, so a pin's commands don't reach Codex.
 
 The launch's Codex home is `~/.rig/codex/1`, or the next number up while another
