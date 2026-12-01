@@ -64,7 +64,7 @@ The **base** rig starts with the plugins your settings enable. Turn off the
 ones not every session needs; they're what your other rigs are for.
 
 Each group of installed plugins that no rig names shows under *suggestions* as
-a draft. Press `s` on a draft to name it and save it as a rig. If your settings
+a draft. Press `s` on a draft to name it, which makes it a rig; `s` again saves. If your settings
 file separates its `enabledPlugins` entries with blank lines, each group
 becomes a draft; otherwise each marketplace does.
 

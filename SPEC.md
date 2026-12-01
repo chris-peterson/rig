@@ -55,8 +55,9 @@ plugins it loads.
 #### `DEFINE-02`
 If the rig definitions give a rig anything but plugins and rules, give the base
 rig rules, give a rule a condition other than `path` and `exists` or no
-condition at all, define a rig named `full` or `none`, or define no rig named
-`base`, then the system shall refuse the launch, saying which.
+condition at all, define a rig named `full` or `none`, define no rig named
+`base`, or list as a default a rig they don't define, then the system shall
+refuse the launch, saying which.
 
 ### `COMPOSE`
 Which rigs a launch loads
@@ -91,6 +92,10 @@ and launch only once the user at the terminal confirms.
 #### `COMPOSE-08`
 If a launch names `none` along with other rigs, or no one is at a terminal to
 confirm it, then the system shall refuse the launch.
+
+#### `COMPOSE-09`
+If `rig use` names no rig before its other arguments, or its first name isn't
+a rig, then the system shall refuse the launch, naming the rigs.
 
 ### `RULE`
 Folder rules
@@ -162,7 +167,8 @@ rig definitions.
 #### `SETUP-04`
 While the rig editor is open, the system shall show a draft rig for each group
 of installed plugins that no rig names, whether the settings turn them on or
-off, saving a draft only once the user keeps it under a name.
+off, making a draft a rig only once the user keeps it under a name, as an
+unsaved change like any other.
 
 #### `SETUP-04a`
 Where the `enabledPlugins` block of the user's Claude Code settings file
@@ -272,6 +278,11 @@ path as a terminal hyperlink to the file.
 When the rig definitions file changes outside the rig editor, the system shall
 take up the change if the editor has none unsaved, or else keep its own and
 say that saving would write over the change.
+
+#### `EDITOR-18`
+If the user names a rig with anything but letters, digits, `.`, `_`, and `-`,
+or with a first character that isn't a letter or digit, then the system shall
+refuse the name, saying which characters a name takes.
 
 ### `PIN`
 Local pins
@@ -390,6 +401,16 @@ pin it for the row's plugin, refusing a folder that holds neither plugin
 manifest PIN-03 names, or holds another plugin's, and saying why, and close the browser on escape or a
 click on its ✕.
 
+#### `PIN-19`
+If `rig pin` names a plugin already pinned at another checkout, then the system
+shall refuse the pin, naming `rig unpin`; where the checkout is already the
+plugin's pin, it shall say so and change nothing.
+
+#### `PIN-20`
+If `rig unpin` names a path or name that matches no pin, or a name more than
+one pin matches, or runs with no arguments where no pin's checkout holds the
+working directory, then the system shall refuse it, naming the pins.
+
 _No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
 sandbox is Claude Code's. The ID is not reused._
 
@@ -410,7 +431,8 @@ When the user runs `rig` with arguments that start with an option or a prompt
 of more than one word, the system shall launch the default rig and pass the
 arguments to the tool; if they start with a single word that is neither
 rig's command nor the tool's, then the system shall refuse it as an unknown
-command.
+command. Where the launch names its tool, the system shall pass such a word to
+the tool as its prompt, as the tool itself would take it.
 
 #### ~~`LAUNCH-04`~~
 ~~When the first argument is a Claude Code subcommand, the system shall run~~
@@ -610,7 +632,8 @@ The picker shall show a tab for each tool the launch offers above the graph,
 the chosen tool's tab selected, choosing a tool on `t`, which moves to the next
 tab and wraps, or a click on its tab; where the launch names its tool or offers
 only one, it shall show that tool's tab alone and read-only, marked `detected`
-when rig found it on PATH.
+when rig found it on PATH. While Claude Code's tab is selected, the picker
+shall show the launch's sandbox state under the graph.
 
 #### `TOOL-10`
 If the first argument of a launch as `rig` is a command the `--help` of more
@@ -642,6 +665,14 @@ sets it, and say so before Claude Code starts.
 > its billed classifier fallback. Claude Code 2.1.327 announced that fallback's
 > removal, so this requirement expires with it; retire it once #95982 is fixed.
 
+#### `CLAUDE-05`
+If a Claude Code launch's arguments carry `--settings`, then the system shall
+refuse the launch, naming the user's and the project's settings files to put
+those settings in.
+
+> Rationale: rig starts Claude Code with a `--settings` of its own (CLAUDE-01),
+> and a second one replaces the first rather than adding to it.
+
 #### `CLAUDE-04`
 Where a Claude Code launch passes `--sandbox`, the system shall start Claude Code with the
 sandbox on, running sandboxed commands without a permission prompt, failing if
@@ -652,7 +683,8 @@ Launching Grok Build
 
 #### `GROK-01`
 When a launch starts Grok Build, the system shall start it with a grok home of
-its own for that launch, linking each entry of the user's grok home other than
+its own for that launch, linking each entry of the user's grok home
+(`$GROK_HOME` where the environment sets it, else `~/.grok`) other than
 `config.toml` and `plugins`, so the launch writes no file another grok session
 reads.
 
@@ -671,7 +703,8 @@ standing in for the installed copy.
 When Grok Build exits, the system shall carry each file the session wrote in
 the launch's grok home back to the user's: a changed `config.toml` with the
 user's own `[plugins]` table kept, and each other entry the session created or
-replaced; then remove the launch's grok home and exit with Grok Build's exit
+replaced, keeping the user's own where both hold a folder by the same name and
+naming it; then remove the launch's grok home and exit with Grok Build's exit
 status.
 
 #### `GROK-05`
@@ -704,7 +737,8 @@ Launching Codex
 #### `CODEX-01`
 When a launch starts Codex, the system shall start it with a Codex home of its
 own, at the first numbered path no running Codex launch holds, linking each
-entry of the user's Codex home other than `plugins`, and pointing
+entry of the user's Codex home (`$CODEX_HOME` where the environment sets it,
+else `~/.codex`) other than `plugins`, and pointing
 `CODEX_SQLITE_HOME` at the user's Codex home unless the environment sets it, so
 the session's history, sessions, and settings land where plain `codex` finds
 them.
@@ -754,7 +788,8 @@ which the override doesn't reach, as left to Codex.
 If `codex plugin list --json` in the launch's Codex home, given the launch's
 override, doesn't report each plugin the override names enabled or off as the
 launch asked, then the system shall stop the launch before Codex starts, naming each
-plugin it reports otherwise.
+plugin it reports otherwise; where that listing fails or can't be read, it
+shall stop the launch, saying so.
 
 > Rationale: should Codex rename the setting, the override would be ignored
 > without a word, and the session would run with the wrong plugins.
@@ -767,7 +802,8 @@ would take it to install it.
 #### `CODEX-06`
 When Codex exits, the system shall carry each entry the session created or
 replaced in the launch's Codex home, its `plugins` folder, or its `cache` folder
-back to the user's, then remove the launch's Codex home and exit with Codex's
+back to the user's, keeping the user's own where both hold a folder by the same
+name and naming it, then remove the launch's Codex home and exit with Codex's
 exit status.
 
 #### `CODEX-07`
@@ -787,11 +823,14 @@ PATH that runs the installed version.
 
 #### `SHELL-02`
 When a session starts and the `rig` command on PATH runs a version other than
-the one installed, the system shall tell the user to run `/rig:install-rig`.
+the one installed, the system shall tell the user to run `/rig:install-rig`; a
+`rig` that runs a checkout outside the plugin cache counts as current.
+
+> Rationale: `just trial-on` points `rig` at a checkout on purpose, to try it.
 
 #### `SHELL-03`
-The system shall accept `rig rig <command>` as `rig <command>`, and `rig plugin
-pin|unpin` as `rig pin|unpin`, so `rig` can stand in for `claude`.
+The system shall accept `rig plugin pin|unpin`, and so `claude plugin
+pin|unpin`, as `rig pin|unpin`.
 
 #### ~~`SHELL-04`~~
 ~~Where no other shell function defines `claude`, the install shall make `claude`~~
@@ -811,6 +850,19 @@ launching a tool.
 
 _Retired 2026-11-24: moved to [TOOL-02](#tool-02). The ID is not reused._
 
+#### `SHELL-07`
+When the user runs `rig --help`, `rig -h`, or `rig help`, the system shall print
+its usage; when the user runs `rig --version`, it shall print its version,
+marked as a development build with its commit when it runs from a git
+checkout.
+
+#### `SHELL-08`
+When the user runs `/rig:install-rig`, the system shall install rig's zsh
+completion, add to `~/.zshrc` only the lines that load it and rig's shell
+functions that aren't there already, and warn when the folder that holds `rig`
+isn't on PATH; if `uv` isn't on PATH, then it shall refuse the install, naming
+`uv`.
+
 ### `TAB`
 Tab completion
 
@@ -821,7 +873,7 @@ as `claude`'s first argument, it shall offer Claude Code's subcommands too.
 
 #### `TAB-02`
 Where `claude` runs rig, the system shall complete `claude` as it completes
-`rig`, also offering `rig` as the first argument.
+`rig claude`.
 
 #### `TAB-03`
 When the user completes an argument of `rig use` that follows only rig names,
@@ -853,7 +905,8 @@ Doctor
 
 #### `DOCTOR-01`
 When the user runs `rig doctor`, the system shall check that the `rig` command
-a new zsh finds on PATH runs the installed version.
+a new zsh finds on PATH runs the installed version, or a checkout outside the
+plugin cache, as SHELL-02 counts it.
 
 #### `DOCTOR-02`
 When the user runs `rig doctor`, the system shall check that `claude` runs rig

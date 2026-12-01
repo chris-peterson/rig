@@ -14,6 +14,13 @@
   tools that take `-m`. A tool's own command through `rig`, such as
   `rig mcp list`, runs the tool that has it, and asks you to name the tool when
   more than one does.
+- `rig rig <command>`, and so `claude rig <command>`, is gone: rig's commands
+  already run after `claude` (`claude list`, `claude pin`), and `rig claude`,
+  `rig grok`, and `rig codex` name the tool.
+- Naming a draft in `rig setup` makes it a rig without saving: it waits, with
+  your other changes, for the next `s`, rather than writing them all at once.
+- The rig editor's default line reads "a launch loads …" in place of
+  "claude launches …", since a launch can start any of the three tools.
 - Tab completion offers `claude`, `grok`, and `codex` after `rig`, each when
   it's on your PATH, and Claude Code's own commands after `claude` or
   `rig claude`.

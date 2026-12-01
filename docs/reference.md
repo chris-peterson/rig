@@ -80,7 +80,7 @@ pin the rigs don't settle), a toast says what and the cursor starts on its row.
 | `<` | put the highlighted plugin on `base`, taking it out of the selected rig |
 | `r` | edit the selected rig's [rules](/rigs#rigs-that-pick-themselves-folder-rules) in your editor |
 | `x` | delete the selected rig, or dismiss the selected draft for good; `base` and `full` stay |
-| `s` | save to `~/.rig/rigs.yml`; on a draft, name it and save it as a rig |
+| `s` | save to `~/.rig/rigs.yml`; on a draft, name it to make it a rig, saved with your next `s` |
 | `q` | quit; with unsaved changes, asks first: `q` saves and quits, `d` discards, `escape` goes back |
 | `escape` | close the message on show |
 

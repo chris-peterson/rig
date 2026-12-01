@@ -1440,6 +1440,8 @@ def write_pins(pins: list[dict]) -> None:
 def display(path: Path | str) -> str:
     path = Path(path)
     for home in (Path.home(), Path.home().resolve()):
+        if path == home:
+            return "~"
         if path.is_relative_to(home):
             return f"~/{path.relative_to(home)}"
     return str(path)
@@ -2882,7 +2884,7 @@ def editor_app(edits: RigEdits):
             tree.clear()
             for key, text in self.entries():
                 tree.root.add_leaf(text, data=key)
-            tree.border_subtitle = f"claude launches {label([n for n in edits.order() if n in edits.default])}"
+            tree.border_subtitle = f"a launch loads {label([n for n in edits.order() if n in edits.default])}"
             kind, key = self.current
             if ((kind in ("draft", "heading") and key >= len(edits.drafts()))
                     or (kind == "rig" and key not in edits.order())):
@@ -3014,14 +3016,12 @@ def editor_app(edits: RigEdits):
             self.app.push_screen(RigDialog("New rig", None), made)
 
         def save_draft(self, index: int) -> None:
-            """SETUP-04: name the draft, then save it with the rest of the edits."""
+            """SETUP-04: name the draft, which makes it a rig, an unsaved change like any other."""
             suggested, _ = edits.drafts()[index]
 
             def kept(name) -> None:
                 if name:
                     self.attempt(lambda: edits.keep_draft(index, name), then=name)
-                    if name in edits.rigs:
-                        self.save()
 
             self.app.push_screen(RigDialog("Save draft as a rig", suggested), kept)
 
@@ -3524,14 +3524,6 @@ _rig() {
     words=($words[1] $words[3,-1])
     (( CURRENT-- ))
   fi
-  if [[ $words[2] == rig ]]; then
-    words=($words[1] $words[3,-1])
-    (( CURRENT-- ))
-    tool=rig
-  elif (( CURRENT == 2 )) && [[ $tool == claude ]] && [[ $PREFIX != -* ]]; then
-    local -a prefix=('rig:rig commands')
-    _describe -t rig-prefix 'rig' prefix && ret=0
-  fi
   if [[ $words[CURRENT-1] == (--resume|-r) ]] && [[ $PREFIX != -* ]]; then
     _rig_sessions
     return
@@ -3795,7 +3787,7 @@ on PATH, or, with more than one, opens the picker on a tab for each so you choos
 t moves to the next tab. `rig claude`, `rig grok`, and `rig codex` name the tool,
 and the install makes `claude`, `grok`, and `codex` run them. rig refuses a word
 that is neither its command nor the tool's, and an option neither takes; put a
-one-word prompt after `--`. `rig rig <command>` is the same as `rig <command>`.
+one-word prompt after `--`.
 Grok Build and Codex each get a home of their own for the launch; `--sandbox`
 there is the tool's.
 
@@ -3855,10 +3847,7 @@ def main(argv: list[str]) -> int:
     if as_claude:
         AGENT, NAMED = argv[0], True
         argv = argv[1:]
-    if argv[:1] == ["rig"]:
-        argv = argv[1:]
-        as_claude = NAMED = False
-    elif argv[:1] and argv[1:2] and argv[1] in CLAUDE_SUBCOMMANDS_TAKEN.get(argv[0], ()):
+    if argv[:1] and argv[1:2] and argv[1] in CLAUDE_SUBCOMMANDS_TAKEN.get(argv[0], ()):
         argv = argv[1:]
     if not argv and not as_claude:
         return bare()

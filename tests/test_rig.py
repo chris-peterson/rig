@@ -228,6 +228,7 @@ class Rigs(RigCase):
     def test_def_02_rig_definitions_out_of_shape_refused(self):
         cases = {
             "rigs:\n  base: {plugins: []}\n  none: {plugins: []}\n": "defines a rig named none",
+            "default: [web]\nrigs:\n  base: {plugins: []}\n": "include web, which",
             "rigs:\n  base: {plugins: []}\n  web: {extends: base, plugins: []}\n": "Take out anything else, such as `extends`",
             "rigs:\n  base: {plugins: [], sandbox: true}\n": "a rig holds only `plugins`",
             "rigs:\n  base: {plugins: []}\n  full: {plugins: []}\n": "defines a rig named full",
@@ -298,9 +299,13 @@ class Rigs(RigCase):
         self.assertIn("rig: base + web, 3 plugins", result.stderr)
         self.assertEqual(self.launched()[1], ["-p", "hi"])
 
-    def test_compose_03_use_unknown_rig(self):
+    def test_compose_09_use_unknown_rig(self):
         result = self.rig("use", "nope")
         self.assertIn("no rig named nope. Rigs: base, web, full", result.stderr)
+        for args in ([], ["-p", "hi"]):
+            result = self.rig("use", *args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("use takes one or more rig names", result.stderr)
         self.assertEqual(self.claude_calls(), [])
 
     def test_compose_04_launch_naming_no_rig_uses_default(self):
@@ -591,6 +596,11 @@ class Launch(RigCase):
         self.rig("-p", "--", "hi")
         self.assertEqual(self.launched()[1], ["-p", "--", "hi"])
 
+    def test_launch_03_a_named_tool_takes_a_word_as_the_prompt(self):
+        result = self.rig("claude", "web")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.claude_calls()[-1][-1], "web")
+
     def test_tool_04_an_option_neither_takes_is_refused(self):
         for args in (["--graph"], ["-p", "--nope=1", "hi"], ["use", "web", "--graph"]):
             result = self.rig(*args)
@@ -601,7 +611,7 @@ class Launch(RigCase):
         self.rig("claude", "-p", "--", "--graph")
         self.assertEqual(self.launched()[1], ["-p", "--", "--graph"])
 
-    def test_launch_refuses_second_settings_flag(self):
+    def test_claude_05_launch_refuses_second_settings_flag(self):
         for flag in (["--settings", "{}"], ["--settings={}"]):
             result = self.rig(*flag)
             self.assertNotEqual(result.returncode, 0)
@@ -765,13 +775,13 @@ class Switch(RigCase):
 
 
 class Help(RigCase):
-    def test_help_prints_usage_and_exits_zero(self):
+    def test_shell_07_help_prints_usage_and_exits_zero(self):
         for flag in ("--help", "-h", "help"):
             result = self.rig(flag)
             self.assertEqual(result.returncode, 0, flag)
             self.assertIn("usage: rig", result.stdout)
 
-    def test_version_matches_plugin_json(self):
+    def test_shell_07_version_matches_plugin_json(self):
         manifest = json.loads((REPO / ".claude-plugin" / "plugin.json").read_text())
         result = self.rig("--version")
         self.assertEqual(result.returncode, 0)
@@ -779,10 +789,10 @@ class Help(RigCase):
 
 
 class Shell(RigCase):
-    def test_shell_03_rig_prefix_is_dropped(self):
-        result = self.rig("rig", "--help")
-        self.assertEqual(result.returncode, 0)
-        self.assertIn("usage: rig", result.stdout)
+    def test_launch_03_a_rig_prefix_is_an_unknown_command(self):
+        result = self.rig("rig", "list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown command rig", result.stderr)
 
     def test_tool_03_claude_subcommand_passes_through_unchanged(self):
         result = self.rig("plugin", "list", "--json")
@@ -846,6 +856,12 @@ class Shell(RigCase):
         self.assertIn(f"claude is a shell function from {other}", result.stdout)
         self.assertFalse((self.home / ".zsh" / "rig.zsh").exists())
 
+    def test_shell_08_install_refuses_without_uv(self):
+        result = self.rig("install-cli", env={"PATH": str(self.bin)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("uv is not on PATH", result.stderr)
+        self.assertFalse((self.home / ".local" / "bin" / "rig").exists())
+
     def test_install_cli_takes_no_arguments(self):
         result = self.rig("install-cli", "--claude")
         self.assertNotEqual(result.returncode, 0)
@@ -855,10 +871,6 @@ class Shell(RigCase):
         result = self.rig()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(result.stdout.startswith("usage: rig"))
-        self.assertEqual(self.claude_calls(), [])
-
-    def test_tool_02_rig_claude_rig_is_bare_rig(self):
-        self.assertTrue(self.rig("claude", "rig").stdout.startswith("usage: rig"))
         self.assertEqual(self.claude_calls(), [])
 
     def test_tool_02_rig_claude_passes_subcommands_through(self):
@@ -1139,6 +1151,34 @@ class Pins(RigCase):
         self.assertEqual(self.pins(), [])
         self.rig("-p", "hi")
         self.assertNotIn("--plugin-dir", self.launched()[1])
+
+    def test_pin_19_a_plugin_pinned_elsewhere_is_refused(self):
+        self.rig("pin", str(self.ckout))
+        again = self.rig("pin", str(self.ckout))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("b is already pinned at ~/src/b", again.stdout)
+        other = self.home / "elsewhere" / "b"
+        (other / ".claude-plugin").mkdir(parents=True)
+        (other / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "b"}))
+        result = self.rig("pin", str(other))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Unpin it first: rig unpin b", result.stderr)
+        self.assertEqual([pin["path"] for pin in self.pins()], [str(self.ckout.resolve())])
+
+    def test_pin_20_unpin_refuses_what_matches_no_pin_or_several(self):
+        self.assertIn("nope is not pinned. Pinned: none", self.rig("unpin", "nope").stderr)
+        self.rig("pin", str(self.ckout))
+        bare = self.rig("unpin", cwd=self.home)
+        self.assertNotEqual(bare.returncode, 0)
+        self.assertIn("no pin holds ~; name one: rig unpin <path|name>. Pinned: b", bare.stderr)
+        other = self.home / "elsewhere" / "b"
+        (other / ".claude-plugin").mkdir(parents=True)
+        (other / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "c"}))
+        self.rig("pin", str(other))
+        several = self.rig("unpin", "b")
+        self.assertNotEqual(several.returncode, 0)
+        self.assertIn("b matches 2 pins; pass the path", several.stderr)
+        self.assertEqual(sorted(pin["plugin"] for pin in self.pins()), ["b", "c"])
 
     def test_pin_06_pins_lists_with_age_indented(self):
         self.assertEqual(self.rig("pins").stdout, "No plugins pinned.\n")
@@ -1807,7 +1847,7 @@ class Edits(unittest.TestCase):
         self.assertEqual(saved["rigs"]["web"]["plugins"], ["a@m", "z@m"])
         self.assertEqual(saved["default"], ["api", "web"])
 
-    def test_editor_05_new_rig_name_checked(self):
+    def test_editor_05_editor_18_new_rig_name_checked(self):
         edits = self.existing()
         for taken in ("web", "full"):
             with self.assertRaisesRegex(self.rig.Refused, "already a rig"):
@@ -2131,7 +2171,7 @@ class Editor(unittest.IsolatedAsyncioTestCase):
         app, running = self.running(self.existing())
         async with running as pilot:
             await pilot.pause()
-            self.assertEqual(app.screen.query_one("#rigs").border_subtitle, "claude launches base + web")
+            self.assertEqual(app.screen.query_one("#rigs").border_subtitle, "a launch loads base + web")
 
     async def test_editor_02_full_shows_every_installed_plugin_locked(self):
         app, running = self.running(self.existing())
@@ -2164,6 +2204,10 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             await pilot.press("enter")
             await pilot.pause()
             self.assertEqual(self.rows(app), [("rig", "base"), ("rig", "n"), ("heading", 0), ("draft", 0), ("rig", "full")])
+            self.assertFalse((Path(self._tmp.name) / ".rig" / "rigs.yml").exists())
+            self.assertTrue(edits.dirty)
+            await pilot.press("s")
+            await pilot.pause()
         rigs = self.saved()["rigs"]
         self.assertEqual(rigs["n"], {"plugins": ["c@n", "d@n"]})
         self.assertNotIn("o", rigs)
@@ -2205,6 +2249,10 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(app.screen.query_one("#name").value, "o")
             await pilot.press("enter")
+            await pilot.pause()
+            self.assertEqual(edits.rigs["o"], ["e@o", "f@o"])
+            self.assertFalse((Path(self._tmp.name) / ".rig" / "rigs.yml").exists())
+            await pilot.press("s")
             await pilot.pause()
         self.assertEqual(self.saved()["rigs"]["o"], {"plugins": ["e@o", "f@o"]})
 
@@ -3104,6 +3152,14 @@ class Grok(RigCase):
         self.assertFalse(home.exists())
         self.assertEqual((self.grok / "config.toml").read_text(), USER_GROK_CONFIG)
 
+    def test_grok_01_grok_home_from_the_environment(self):
+        moved = self.home / "grok-home"
+        self.grok.rename(moved)
+        result = self.rig("grok", "-p", "hi", env={"GROK_HOME": str(moved)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.launched()["links"]["auth.json"], True)
+        self.assertEqual((moved / "config.toml").read_text(), USER_GROK_CONFIG)
+
     def test_grok_09_a_later_launch_reuses_the_grok_home_path(self):
         self.rig("grok", "-p", "hi")
         self.rig("grok", "-p", "hi")
@@ -3260,6 +3316,10 @@ FAKE_CODEX = textwrap.dedent('''\
         seen["cache"] = {{e.name: e.is_symlink() for e in cache.iterdir()}}
         seen["pins"] = sorted(str(p.relative_to(pins)) for p in pins.rglob("*") if p.is_file()) if pins.is_dir() else []
         seen["pin_links"] = [str(p) for p in pins.rglob("*") if p.is_symlink()] if pins.is_dir() else []
+        if os.environ.get("RIG_TEST_CODEX_COLLIDES"):
+            (cache / "codexm").unlink()
+            (cache / "codexm").mkdir()
+            (cache / "codexm" / "made.txt").write_text("the session's")
         if os.environ.get("RIG_TEST_CODEX_WRITES"):
             with open(home / "config.toml", "a") as f:
                 f.write("\\n[tui]\\ntheme = \\"dracula\\"\\n")
@@ -3450,6 +3510,28 @@ class Codex(RigCase):
         self.assertEqual((self.codex / "plugins" / "cache" / "added" / "plugin.txt").read_text(), "installed in the session")
         self.assertFalse((self.codex / "plugins" / "cache" / "rig-pins").exists())
         self.assertEqual([p.name for p in (self.home / ".rig" / "codex").iterdir()], ["1.lock"])
+
+    def test_codex_06_a_folder_both_homes_hold_stays_the_users(self):
+        result = self.rig("codex", "hi", env={"RIG_TEST_CODEX_COLLIDES": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.codex / "plugins" / "cache" / "codexm" / "made.txt").exists())
+        self.assertIn("made ~/.codex/plugins/cache/codexm anew in a rig launch; the user's copy is kept", result.stderr)
+
+    def test_codex_01_codex_home_from_the_environment(self):
+        moved = self.home / "codex-home"
+        self.codex.rename(moved)
+        result = self.rig("codex", "hi", env={"CODEX_HOME": str(moved)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = self.launched()
+        self.assertEqual(seen["sqlite"], str(moved))
+        self.assertTrue(seen["links"]["auth.json"])
+
+    def test_codex_04_a_listing_codex_cant_give_stops_the_launch(self):
+        (self.codex / "listing.json").write_text("not json")
+        result = self.rig("codex", "hi")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("didn't list Codex's plugins", result.stderr)
+        self.assertEqual(self.codex_calls(), [])
 
     def test_codex_07_sandbox_is_codexs_own(self):
         self.rig("codex", "--sandbox", "read-only", "hi")
