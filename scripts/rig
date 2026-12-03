@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "textual"]
 # ///
-"""Launch Claude Code, or Grok Build, with a named set of plugins (a rig)."""
+"""Launch Claude Code, Grok Build, or Codex with a named set of plugins (a rig)."""
 
 from __future__ import annotations
 
@@ -52,28 +52,31 @@ def version_display() -> str:
 
 
 FLAG, VALUE, OPTIONAL, VALUES = "flag", "<value>", "[value]", "<values...>"  # what an option takes after it
-_CLAUDE_HELP: list[tuple[set[str], dict[str, str]]] = []
+_CLAUDE_HELP: dict[str, tuple[set[str], dict[str, str]]] = {}
 
-CLAUDE, GROK = "claude", "grok"
-AGENT_NAMES = {CLAUDE: "Claude Code", GROK: "Grok Build"}
-AGENT = CLAUDE  # TOOL-01, TOOL-02: the tool this run launches; `rig grok` sets it
-
-
-def tool_name() -> str:
-    return AGENT_NAMES[AGENT]
+CLAUDE, GROK, CODEX = "claude", "grok", "codex"
+AGENT_NAMES = {CLAUDE: "Claude Code", GROK: "Grok Build", CODEX: "Codex"}  # TOOL-06: in the order rig offers them
+AGENT = CLAUDE  # TOOL-01, TOOL-02: the tool this run launches; `rig claude`, `rig grok`, and `rig codex` name it
+NAMED = False  # TOOL-02: whether the launch named its tool, so rig asks no question about it
+TOOLS: list[str] = []  # TOOL-06, TOOL-09: the tools a launch as `rig` offers, one tab each; the named one otherwise
 
 
-def claude_help() -> tuple[set[str], dict[str, str]]:
+def tool_name(tool: str | None = None) -> str:
+    return AGENT_NAMES[tool or AGENT]
+
+
+def claude_help(tool: str | None = None) -> tuple[set[str], dict[str, str]]:
     """The subcommand names the tool's `--help` lists, aliases included (`plugin|plugins`), and its options,
-    short and long (`-p`, `--print`), each with what it takes after it; read once a run."""
-    if _CLAUDE_HELP:
-        return _CLAUDE_HELP[0]
+    short and long (`-p`, `--print`), each with what it takes after it; read once a run for each tool."""
+    tool = tool or AGENT
+    if tool in _CLAUDE_HELP:
+        return _CLAUDE_HELP[tool]
     try:
-        result = subprocess.run([AGENT, "--help"], capture_output=True, text=True)
+        result = subprocess.run([tool, "--help"], capture_output=True, text=True)
     except FileNotFoundError:
-        fail(f"{AGENT} is not on PATH.")
+        fail(f"{tool} is not on PATH.")
     if result.returncode != 0:
-        fail(f"`{AGENT} --help` failed ({result.returncode}): {result.stderr.strip()}")
+        fail(f"`{tool} --help` failed ({result.returncode}): {result.stderr.strip()}")
     names, options, section = set(), {}, None
     for line in result.stdout.splitlines():
         if line.startswith(("Commands:", "Options:")):
@@ -81,11 +84,13 @@ def claude_help() -> tuple[set[str], dict[str, str]]:
             continue
         if section == "Commands" and (match := re.match(r"^  ([a-z][a-z|-]*)(?: |$)", line)):
             names.update(match.group(1).split("|"))
+        if section == "Commands" and (aliases := re.search(r"\[aliases: ([^\]]+)\]", line)):
+            names.update(alias.strip() for alias in aliases.group(1).split(","))
         elif section == "Options" and (match := re.match(r"^ {2,8}(-\S.*?)(?:  |$)", line)):
             value = re.search(r"([<\[])[^>\]]*?(\.\.\.)?[>\]]", match.group(1))
             takes = FLAG if not value else VALUES if value.group(2) else VALUE if value.group(1) == "<" else OPTIONAL
             options.update(dict.fromkeys(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", match.group(1)), takes))
-    _CLAUDE_HELP.append((names, options))
+    _CLAUDE_HELP[tool] = (names, options)
     return names, options
 
 
@@ -93,23 +98,94 @@ def claude_subcommands() -> set[str]:
     return claude_help()[0]
 
 
-def rig_options() -> set[str]:
-    """The launch options rig takes for itself; for Grok Build, `--sandbox` is grok's own (GROK-06)."""
-    return {"--select"} if AGENT == GROK else {"--sandbox", "--select"}
+def rig_options(tool: str | None = None) -> set[str]:
+    """The launch options rig takes for itself; for Grok Build and Codex, `--sandbox` is the tool's own (GROK-06,
+    CODEX-07)."""
+    return {"--sandbox", "--select"} if (tool or AGENT) == CLAUDE else {"--select"}
 
 
-def refuse_unknown_options(args: list[str]) -> None:
-    """TOOL-04: stop a launch on an option neither rig nor the tool knows, before any picker opens,
-    rather than hand the tool an option it will refuse. Says nothing when the tool's `--help` lists no options."""
-    known = claude_help()[1]
+def unknown_options(args: list[str], tool: str | None = None) -> list[str]:
+    """TOOL-04: the options before any `--` that neither rig nor the tool takes; none when the tool's `--help`
+    lists no options."""
+    known = claude_help(tool)[1]
     if not known:
-        return
+        return []
     end = args.index("--") if "--" in args else len(args)
-    unknown = [arg for arg in args[:end] if arg.startswith("-") and arg != "-"
-               and arg.split("=")[0] not in {*known, *rig_options()}]
+    return [arg for arg in args[:end] if arg.startswith("-") and arg != "-"
+            and arg.split("=")[0] not in {*known, *rig_options(tool)}]
+
+
+def refuse_unknown(unknown: list[str], tools: list[str]) -> None:
     if unknown:
         hint = " For the graph: rig list --graph." if "--graph" in unknown else ""
-        fail(f"unknown option {', '.join(unknown)}; neither rig nor {tool_name()} takes it. See rig --help.{hint}")
+        names = " or ".join(tool_name(tool) for tool in tools)
+        fail(f"unknown option {', '.join(unknown)}; neither rig nor {names} takes it. See rig --help.{hint}")
+
+
+def tools_on_path() -> list[str]:
+    """TOOL-06: the tools rig launches that are on PATH, in the order it offers them."""
+    import shutil
+    return [tool for tool in AGENT_NAMES if shutil.which(tool)]
+
+
+def tool_file() -> Path:
+    """TOOL-07: the tool rig launched last."""
+    return rig_home() / "tool"
+
+
+def last_tool() -> str | None:
+    try:
+        tool = tool_file().read_text().strip()
+    except OSError:
+        return None
+    return tool if tool in AGENT_NAMES else None
+
+
+def remember_tool() -> None:
+    try:
+        tool_file().parent.mkdir(parents=True, exist_ok=True)
+        tool_file().write_text(f"{AGENT}\n")
+    except OSError:
+        pass
+
+
+def at_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def choosing() -> bool:
+    """TOOL-07: whether the launch is the user's to choose a tool for."""
+    return len(TOOLS) > 1
+
+
+def name_the_tool(tools: list[str], then: str = "") -> str:
+    return ", ".join(f"{PROG} {tool}{then}" for tool in tools)
+
+
+def offer_tools(args: list[str]) -> None:
+    """TOOL-04, TOOL-06, TOOL-07: settle the tools a launch offers: the one it names, or, as `rig`, each on PATH
+    that takes the launch's options, the one launched last chosen first. Refuses an option no such tool takes."""
+    global AGENT, TOOLS
+    if NAMED:
+        TOOLS = [AGENT]
+        refuse_unknown(unknown_options(args), [AGENT])
+        return
+    found = tools_on_path()
+    if not found:
+        fail(f"none of the tools rig launches is on PATH: {', '.join(AGENT_NAMES)}.")
+    unknown = {tool: unknown_options(args, tool) for tool in found}
+    TOOLS = [tool for tool in found if not unknown[tool]]
+    if not TOOLS:
+        everywhere = [arg for arg in unknown[found[0]] if all(arg in unknown[tool] for tool in found)]
+        refuse_unknown(everywhere or list(dict.fromkeys(a for tool in found for a in unknown[tool])), found)
+    last = last_tool()
+    AGENT = last if last in TOOLS else TOOLS[0]
+
+
+def refuse_settings(args: list[str]) -> None:
+    if settings_flag(args):
+        fail("rig starts Claude Code with its own --settings, and a second --settings replaces the first. "
+             "Put these settings in ~/.claude/settings.json or the project's .claude/settings.json.")
 
 
 def exec_claude(args: list[str]) -> None:
@@ -120,8 +196,10 @@ def exec_claude(args: list[str]) -> None:
 
 
 def interactive(args: list[str]) -> bool:
-    """A person at a terminal starting a session they will type into."""
-    return sys.stdin.isatty() and sys.stderr.isatty() and not {"-p", "--print"} & set(args)
+    """A person at a terminal starting a session they will type into. Codex's `-p` is `--profile`; Codex runs
+    without a session through `codex exec`, a subcommand rig passes through."""
+    printing = set() if AGENT == CODEX else {"-p", "--print"}
+    return sys.stdin.isatty() and sys.stderr.isatty() and not printing & set(args)
 
 
 def yaml_module():
@@ -535,34 +613,38 @@ def ensure_config(args: list[str]) -> dict:
 
 
 def launch(selected: list[str] | None, args: list[str]) -> None:
-    """COMPOSE-04, LAUNCH-06, CLAUDE-04, SWITCH-06: launch the base rig with the named rigs, or the default ones; at a
-    terminal, stay Claude Code's parent so a switch can relaunch the conversation with other rigs."""
-    refuse_unknown_options(args)
-    sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
+    """COMPOSE-04, LAUNCH-06, CLAUDE-04, SWITCH-06, TOOL-06..08: launch the base rig with the named rigs, or the default
+    ones, in the tool the launch names, offers, or the user picks; at a terminal, stay Claude Code's parent so a switch
+    can relaunch the conversation with other rigs."""
+    offer_tools(args)
+    if choosing() and not at_terminal():
+        fail(f"rig launches {' or '.join(map(tool_name, TOOLS))} here, and with no one at a terminal to choose, "
+             f"the launch must name one: {name_the_tool(TOOLS)}")
     select_flag, args = take_flag(args, "--select")
-    if select_flag and not interactive(args):
+    if select_flag and not (at_terminal() if choosing() else interactive(args)):
         fail("--select opens a picker, so it needs a terminal; name the rigs instead: rig use <rig>...")
-    if settings_flag(args):
-        fail("rig starts Claude Code with its own --settings, and a second --settings replaces the first. "
-             "Put these settings in ~/.claude/settings.json or the project's .claude/settings.json.")
+    if AGENT == CLAUDE and not choosing():
+        refuse_settings(args)
     config = ensure_config(args)
     reasons = {}
     if selected is None:
         reasons = default_rigs(config, Path.cwd())
         selected = list(reasons)
+    if choosing() and NONE in selected:
+        fail(f"{NONE} launches one tool with no plugins; name it: {name_the_tool(TOOLS, f' use {NONE}')}")
+    selected, arguments, chose = claude_args(selected, args, select_flag or choosing(), reasons)
+    remember_tool()
     if AGENT == GROK:
-        _selected, arguments, chose = claude_args(selected, args, False, select_flag, reasons)
         raise SystemExit(run_grok(arguments, chose["enabled"], chose["loaded"]))
+    if AGENT == CODEX:
+        raise SystemExit(run_codex(arguments, chose["ids"], chose["loaded"]))
     if not interactive(args):
-        _selected, arguments, chose = claude_args(selected, args, sandbox_flag, reasons=reasons)
         os.environ.update(chose.get("env", {}))
         exec_claude(arguments)
     request = switch_file()
-    picks, switched = None, ""
+    switched = ""
     try:
         while True:
-            selected, arguments, chose = claude_args(selected, args, sandbox_flag, select_flag, reasons, picks)
-            select_flag, reasons = False, {}
             launch_env, live = chose.pop("env", {}), chose.pop("live", [])
             status = run_claude(arguments, {SWITCH_ENV: str(request), CURRENT_RIG_ENV: " ".join(selected) or BASE,
                                             PICKS_ENV: json.dumps(chose), SWITCHED_ENV: switched,
@@ -570,11 +652,11 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
             switch = take_switch(request)
             if switch is None:
                 raise SystemExit(status)
-            selected = switch["rigs"]
             args = [*carried_args(args), "--resume", switch["session"]]
             picks = switch if "pins" in switch else None
-            switched = label(selected, *picked(picks))
+            switched = label(switch["rigs"], *picked(picks))
             print(f"{PROG}: switching to {switched}, resuming this conversation", file=sys.stderr)
+            selected, arguments, chose = claude_args(switch["rigs"], args, picks=picks)
     finally:
         request.unlink(missing_ok=True)
 
@@ -632,23 +714,27 @@ def confirmation(current: Plan, rows: list[str]) -> tuple[str, str | None]:
     return "\n".join(lines), next((row for row in rows_named if row), None)
 
 
-def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select: bool = False, reasons: dict = {},
+def claude_args(selected: list[str], args: list[str], select: bool = False, reasons: dict = {},
                 picks: dict | None = None) -> tuple[list[str], list[str], dict]:
     """CLAUDE-01, INSTALL-01, INSTALL-02, CLAUDE-02, PIN-10, PIN-15, LAUNCH-01..02, LAUNCH-05, LAUNCH-07, SWITCH-02: the rigs
     the launch uses, the arguments that start Claude Code with them once their plugins are installed and the pins chosen,
     and what was picked beyond the rigs. The reasons are the rules that made rigs defaults, for the ones still
-    chosen; the picks are a switch's, chosen in the session, so the launch doesn't ask again."""
+    chosen; the picks are a switch's, chosen in the session, so the launch doesn't ask again.
+    Where the launch offers more than one tool, the picker chooses it (TOOL-07), so the tool's own options, Claude Code's
+    --sandbox and --settings, are read once it's chosen."""
+    global AGENT
     config = load_config()
     rigs = config["rigs"]
     unknown = [name for name in selected if name not in rigs and name not in (FULL, NONE)]
     if unknown:
         fail(f"no rig named {', '.join(unknown)}. Rigs: {', '.join(rig_order(rigs))}")
     if NONE in selected:
-        if AGENT == GROK:
+        sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
+        if AGENT != CLAUDE:
             confirm_none(selected, args)
             print(f"rig: {NONE}, no plugins", *describe_pins([(pin, False) for pin in read_pins()]),
                   f"tool: {tool_name()}", sep="\n", file=sys.stderr)
-            return selected, args, {"added": [], "removed": [], "pins": {}, "enabled": [], "loaded": []}
+            return selected, args, {"added": [], "removed": [], "pins": {}, "enabled": [], "ids": [], "loaded": []}
         return selected, stock_args(selected, args, sandbox_flag), {"added": [], "removed": [], "pins": {}}
     cwd = Path.cwd()
     installed = installed_for(cwd)
@@ -657,12 +743,7 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
     if picks is not None:
         chosen = [(offer.pin, offer.locked or picks["pins"].get(offer.pin["path"], offer.selected))
                   for offer in current.offered]
-    elif not interactive(args):
-        if current.missing:
-            fail(f"{label(selected)} names plugins that aren't installed: {', '.join(current.missing)}. "
-                 "Install them with `claude plugin install <plugin>`, or launch at a terminal to be asked.")
-        chosen = [(offer.pin, offer.selected) for offer in current.offered]
-    elif select or any(offer.skipped for offer in current.offered):
+    elif select or (interactive(args) and any(offer.skipped for offer in current.offered)):
         plan_for = lambda names, *more: plan(names, rigs, installed, pins, cwd, *more)
         notice, focus, warn = "", None, False
         unsettled = bool(current.missing) or any(not offer.settled for offer in current.offered)
@@ -674,8 +755,10 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
             if unsettled:
                 notice, focus = confirmation(current, graph_of(columns, everything, pins).rows)
                 warn, unsettled = True, False
-            answer = run_app(select_app(plan_for, columns, everything, pins, current, sandbox_flag, invocation(),
-                                        notice, focus, warn))
+            app = select_app(plan_for, columns, everything, pins, current, "--sandbox" in args, invocation(),
+                             notice, focus, warn, TOOLS or [AGENT], AGENT, not NAMED)
+            answer = run_app(app)
+            AGENT = app.tool
             if answer is None or answer[0] != EDIT:
                 break
             notice, focus, warn = "", None, False
@@ -687,19 +770,28 @@ def claude_args(selected: list[str], args: list[str], sandbox_flag: bool, select
             fail("launch cancelled.")
         selected, chosen, *more = answer
         current = plan(selected, rigs, installed, pins, cwd, *more)
+    elif not interactive(args):
+        if current.missing:
+            fail(f"{label(selected)} names plugins that aren't installed: {', '.join(current.missing)}. "
+                 "Install them with `claude plugin install <plugin>`, or launch at a terminal to be asked.")
+        chosen = [(offer.pin, offer.selected) for offer in current.offered]
     else:
         chosen = [(offer.pin, offer.selected) for offer in current.offered]
+    sandbox_flag = False
+    if AGENT == CLAUDE:
+        refuse_settings(args)
+        sandbox_flag, args = take_flag(args, "--sandbox")
     plugins = list(current.sources)
     install(current.missing)
     loaded = [pin for pin, load in chosen if load]
     chose = {"added": current.added, "removed": current.removed, "pins": {pin["path"]: load for pin, load in chosen}}
-    if AGENT == GROK:
+    if AGENT != CLAUDE:
         alone = {offer.pin["path"] for offer in current.offered if offer.alone}
         skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
         print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped),
               f"tool: {tool_name()}", sep="\n", file=sys.stderr)
         names = [p.split("@")[0] for p in plugins] + [pin["plugin"] for pin in loaded]
-        return selected, args, {**chose, "enabled": list(dict.fromkeys(names)), "loaded": loaded}
+        return selected, args, {**chose, "enabled": list(dict.fromkeys(names)), "ids": plugins, "loaded": loaded}
     turned_off = [p for p in turn_off_user_plugins() if p not in plugins]
     replaced = {pin["plugin"] for pin in loaded}
     enabled = [p for p in plugins if p.split("@")[0] not in replaced]
@@ -848,7 +940,6 @@ def carry_back(home: Path, user: Path, original: str | None, written: str) -> No
     """GROK-04, GROK-05: put what the session wrote in the launch's grok home back in the user's: config.toml with
     the user's own `[plugins]` table, unless the user's changed meanwhile, and each entry the session created or
     replaced in place of a link."""
-    import shutil
     user.mkdir(parents=True, exist_ok=True)
     session = (home / "config.toml").read_text() if (home / "config.toml").is_file() else written
     if session != written:
@@ -862,23 +953,30 @@ def carry_back(home: Path, user: Path, original: str | None, written: str) -> No
             kept.write_text(merged)
             print(f"{PROG}: {display(target)} changed while grok ran, so it's left as is; the session's settings "
                   f"are in {display(kept)}", file=sys.stderr)
-    for folder, into in ((home, user), (home / "plugins", user / "plugins")):
-        if not folder.is_dir():
+    carry_entries(home, user, {"config.toml", "plugins"})
+    carry_entries(home / "plugins", user / "plugins")
+
+
+def carry_entries(folder: Path, into: Path, skip: set[str] = frozenset()) -> None:
+    """GROK-04, CODEX-06: move each entry the session created or replaced in a folder of the launch's home, where it
+    stands in place of a link, into the same folder of the user's home."""
+    import shutil
+    if not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        if entry.is_symlink() or entry.name in skip:
             continue
-        for entry in folder.iterdir():
-            if entry.is_symlink() or (folder == home and entry.name in ("config.toml", "plugins")):
+        target = into / entry.name
+        into.mkdir(parents=True, exist_ok=True)
+        if target.is_dir() and not target.is_symlink():
+            if entry.is_dir():
+                print(f"{PROG}: {AGENT} made {display(target)} anew in a rig launch; the user's copy is kept, and "
+                      f"the session's is dropped", file=sys.stderr)
                 continue
-            target = into / entry.name
-            into.mkdir(parents=True, exist_ok=True)
-            if target.is_dir() and not target.is_symlink():
-                if entry.is_dir():
-                    print(f"{PROG}: grok made {display(target)} anew in a rig launch; the user's copy is kept, and "
-                          f"the session's is dropped", file=sys.stderr)
-                    continue
-                shutil.rmtree(target)
-            elif target.is_symlink() or target.exists():
-                target.unlink()
-            shutil.move(str(entry), str(target))
+            shutil.rmtree(target)
+        elif target.is_symlink() or target.exists():
+            target.unlink()
+        shutil.move(str(entry), str(target))
 
 
 def grok_misses(home: Path, names: list[str]) -> list[str]:
@@ -893,11 +991,12 @@ def grok_misses(home: Path, names: list[str]) -> list[str]:
     return [name for name in names if name not in found]
 
 
-def grok_slot():
-    """GROK-09: the first numbered grok home no running launch holds, with the open lock file that holds it until
-    the launch ends; a launch after it reuses the path, so a grant grok remembers for a pin's script still applies."""
+def tool_slot():
+    """GROK-09, CODEX-01: the first numbered home for the tool that no running launch of it holds, with the open lock
+    file that holds it until the launch ends; a launch after it reuses the path, so a grant the tool remembers for a
+    pin's script still applies."""
     import fcntl
-    root = rig_home() / "grok"
+    root = rig_home() / AGENT
     root.mkdir(parents=True, exist_ok=True)
     slot = 1
     while True:
@@ -918,7 +1017,7 @@ def run_grok(args: list[str], names: list[str], loaded: list[dict]) -> int:
     config_file = user / "config.toml"
     original = config_file.read_text() if config_file.is_file() else None
     written = grok_config(original or "", names)
-    home, lock = grok_slot()
+    home, lock = tool_slot()
     if home.exists():
         shutil.rmtree(home)
     build_grok_home(home, user, written, loaded)
@@ -931,6 +1030,152 @@ def run_grok(args: list[str], names: list[str], loaded: list[dict]) -> int:
     finally:
         try:
             carry_back(home, user, original, written)
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+            lock.close()
+
+
+CODEX_PINS = "rig-pins"  # CODEX-02: the marketplace a launch's pins load under in Codex
+
+
+def codex_home() -> Path:
+    """The user's Codex home: $CODEX_HOME, else ~/.codex."""
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+
+
+CODEX_LIST_NOTICE = 2  # CODEX-09: seconds a launch waits on Codex's plugin listing before saying so
+CODEX_LIST_LIMIT = 300  # CODEX-09: seconds before CODEX-04 stops the launch
+
+
+def codex_listing(env: dict[str, str], override: list[str] = ()) -> dict:
+    """What `codex plugin list --json` reports: the plugins Codex has installed from a marketplace, the remote ones
+    that come with the user's account, and those its marketplaces offer."""
+    try:
+        listed = subprocess.Popen([CODEX, "plugin", "list", "--json", *override], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, env={**os.environ, **env}, stdin=subprocess.DEVNULL)
+        try:
+            stdout, _ = listed.communicate(timeout=CODEX_LIST_NOTICE)
+        except subprocess.TimeoutExpired:
+            print("rig: waiting on `codex plugin list`, which can take a minute fetching your account's plugins",
+                  file=sys.stderr, flush=True)
+            try:
+                stdout, _ = listed.communicate(timeout=CODEX_LIST_LIMIT - CODEX_LIST_NOTICE)
+            except subprocess.TimeoutExpired:
+                listed.kill()
+                listed.communicate()
+                raise
+        listing = json.loads(stdout)
+        installed = [p for p in listing.get("installed", []) if p.get("installed", True)]
+        remote = [p for p in installed if (p.get("source") or {}).get("source") == "remote"]
+        return {"installed": [p for p in installed if p not in remote], "remote": remote,
+                "available": listing.get("available", [])}
+    except FileNotFoundError:
+        fail(f"{CODEX} is not on PATH.")
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError) as error:
+        fail(f"`codex plugin list --json` didn't list Codex's plugins ({error}); launch stopped.")
+
+
+def codex_override(states: dict[str, bool]) -> list[str]:
+    """CODEX-03: the `-c` that turns each plugin on or off for one run, as an inline table, since Codex splits a
+    dotted key on every `.`."""
+    entries = ", ".join(f"{json.dumps(plugin_id)}={{enabled={str(on).lower()}}}" for plugin_id, on in states.items())
+    return ["-c", f"plugins={{{entries}}}"]
+
+
+def copy_checkout(checkout: Path, target: Path) -> None:
+    """CODEX-02: copy the checkout's files git doesn't ignore, without `.git`, following links, since Codex skips a
+    plugin whose folder holds one; every file, where the checkout isn't in a git work tree."""
+    import shutil
+    listed = subprocess.run(["git", "-C", str(checkout), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            capture_output=True, text=True)
+    if listed.returncode != 0:
+        shutil.copytree(checkout, target, ignore=shutil.ignore_patterns(".git"))
+        return
+    target.mkdir(parents=True)
+    for name in dict.fromkeys(filter(None, listed.stdout.split("\0"))):
+        source, copy = checkout / name, target / name
+        if not source.exists():
+            continue
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, copy, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True)
+        else:
+            shutil.copy2(source, copy)
+
+
+def build_codex_home(home: Path, user: Path, loaded: list[dict]) -> None:
+    """CODEX-01, CODEX-02: a Codex home for one launch: the user's, linked entry by entry, with a plugins folder and
+    a plugin cache of links, and a copy of each loaded pin's checkout under `rig-pins`."""
+    home.mkdir(parents=True)
+    link_entries(user, home, {"plugins"})
+    (home / "plugins").mkdir()
+    link_entries(user / "plugins", home / "plugins", {"cache"})
+    cache = home / "plugins" / "cache"
+    cache.mkdir()
+    link_entries(user / "plugins" / "cache", cache, {CODEX_PINS})
+    for pin in loaded:
+        copy_checkout(Path(pin["path"]), cache / CODEX_PINS / pin["plugin"] / "local")
+
+
+def codex_states(installed: list[dict], names: set[str], pinned: set[str]) -> dict[str, bool]:
+    """CODEX-03: each plugin Codex has installed, on where it has a launch plugin's name and no loaded pin stands in
+    for it, else off; and each loaded pin on, under `rig-pins`."""
+    states = {p["pluginId"]: p["name"] in names and p["name"] not in pinned for p in installed}
+    states.update({f"{name}@{CODEX_PINS}": True for name in sorted(pinned)})
+    return states
+
+
+def codex_missing(ids: list[str], listing: dict, pinned: set[str]) -> list[str]:
+    """CODEX-05: each launch plugin Codex hasn't installed and no loaded pin stands in for, as `codex plugin add`
+    would take it: as a Codex marketplace offers it, else as the rig names it."""
+    have = {p["name"] for p in listing["installed"]} | pinned
+    offered = {p.get("name"): p["pluginId"] for p in listing["available"] if p.get("pluginId")}
+    return [offered.get(plugin_id.split("@")[0], plugin_id) for plugin_id in ids if plugin_id.split("@")[0] not in have]
+
+
+def codex_disagrees(env: dict[str, str], override: list[str], states: dict[str, bool]) -> list[str]:
+    """CODEX-04: the installed plugins that Codex, given the override, reports on or off otherwise than asked."""
+    reported = {p["pluginId"]: bool(p.get("enabled")) for p in codex_listing(env, override)["installed"]}
+    return [f"{plugin_id} ({'on' if reported[plugin_id] else 'off'})" for plugin_id, on in states.items()
+            if plugin_id in reported and reported[plugin_id] != on]
+
+
+def run_codex(args: list[str], ids: list[str], loaded: list[dict]) -> int:
+    """CODEX-01..06: run Codex with a Codex home of its own holding the launch's pins, and an override that enables
+    the launch's plugins and no others; carry what the session wrote back to the user's Codex home, and return
+    Codex's exit status."""
+    import shutil
+    user = codex_home()
+    names = {plugin_id.split("@")[0] for plugin_id in ids}
+    pinned = {pin["plugin"] for pin in loaded}
+    listing = codex_listing({"CODEX_HOME": str(user)})
+    states = codex_states(listing["installed"], names, pinned)
+    override = codex_override(states)
+    home, lock = tool_slot()
+    if home.exists():
+        shutil.rmtree(home)
+    env = {"CODEX_HOME": str(home)}
+    if "CODEX_SQLITE_HOME" not in os.environ:
+        env["CODEX_SQLITE_HOME"] = str(user)
+    try:
+        build_codex_home(home, user, loaded)
+        missing = codex_missing(ids, listing, pinned)
+        if missing:
+            print(f"not installed in Codex, so not loaded: {', '.join(missing)}; "
+                  f"`codex plugin add <plugin>` installs one", file=sys.stderr)
+        if listing["remote"]:
+            print(f"left to Codex, which takes no override for its remote plugins: "
+                  f"{', '.join(p['name'] for p in listing['remote'])}", file=sys.stderr)
+        disagree = codex_disagrees(env, override, states)
+        if disagree:
+            fail(f"Codex didn't take the plugin settings rig passed as `-c plugins={{…}}`, reporting "
+                 f"{', '.join(disagree)}; launch stopped. Codex may have renamed the setting.")
+        return run_claude([*override, *args], env)
+    finally:
+        try:
+            carry_entries(home, user, {"plugins"})
+            carry_entries(home / "plugins", user / "plugins", {"cache"})
+            carry_entries(home / "plugins" / "cache", user / "plugins" / "cache", {CODEX_PINS})
         finally:
             shutil.rmtree(home, ignore_errors=True)
             lock.close()
@@ -1062,7 +1307,7 @@ def cmd_switch(args: list[str]) -> int:
 def cmd_use(args: list[str]) -> int:
     """COMPOSE-03."""
     if not args or args[0].startswith("-"):
-        fail("use takes one or more rig names: rig use <rig>... [claude args...]")
+        fail("use takes one or more rig names: rig use <rig>... [tool args...]")
     rigs = ensure_config(args)["rigs"]
     selected, rest = take_rigs(args, rigs)
     if len(rest) == len(args):
@@ -1210,6 +1455,8 @@ def write_pins(pins: list[dict]) -> None:
 def display(path: Path | str) -> str:
     path = Path(path)
     for home in (Path.home(), Path.home().resolve()):
+        if path == home:
+            return "~"
         if path.is_relative_to(home):
             return f"~/{path.relative_to(home)}"
     return str(path)
@@ -1230,9 +1477,15 @@ def age(pinned_at: str) -> str:
     return "just now"
 
 
+MANIFESTS = (".claude-plugin", ".codex-plugin")  # PIN-03: the plugin manifests a pin target may hold, in order
+MANIFEST_NAMES = " or ".join(f"{folder}/plugin.json" for folder in MANIFESTS)
+
+
 def manifest_name(path: Path) -> str | None:
-    manifest = path / ".claude-plugin" / "plugin.json"
-    return json.loads(manifest.read_text()).get("name") if manifest.is_file() else None
+    """PIN-03: the plugin's name from the first manifest the folder holds."""
+    manifest = next((path / folder / "plugin.json" for folder in MANIFESTS
+                     if (path / folder / "plugin.json").is_file()), None)
+    return json.loads(manifest.read_text()).get("name") if manifest else None
 
 
 class Unresolved(Exception):
@@ -1384,7 +1637,7 @@ def cmd_pin(args: list[str]) -> int:
                 fail(str(unresolved))
         name = manifest_name(path)
         if name is None:
-            fail(f"{path} holds no plugin manifest (.claude-plugin/plugin.json); pin refused.")
+            fail(f"{path} holds no plugin manifest ({MANIFEST_NAMES}); pin refused.")
         same = next((p for p in pins if p["plugin"] == name), None)
         if same and Path(same["path"]) == path:
             print(f"{PROG}: {name} is already pinned at {display(path)}")
@@ -1502,14 +1755,17 @@ def invocation() -> str:
 
 
 def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[dict], initial: Plan, sandbox: bool,
-               title: str = f"{PROG} --select", notice: str = "", focus: str | None = None, warn: bool = False):
+               title: str = f"{PROG} --select", notice: str = "", focus: str | None = None, warn: bool = False,
+               tools: list[str] | None = None, tool: str | None = None, detected: bool = False):
     """LAUNCH-07..11: pick the rigs on the graph `rig list --graph` prints, `full` among them. One cursor sits
     on a rig's name or a plugin's row, and space, enter, or a click toggles what it's on: a rig (`full` alone)
     or a plugin, a pinned one opening its pin. p pins a plugin (PIN-17), e opens the rig editor, and g or the 🚀 goes. The title names the mode, `rig select`, over the command line that opened it.
     LAUNCH-05: with a pin to choose or a plugin to install, it shows the notice naming each and starts with the cursor on the focus row.
-    PIN-07: with warn, it opens on one warning naming the pins skipped for their live checkouts, whose Ignore loads them. Exits with (the rigs, each pin and
-    whether to load it, the plugins picked, the plugins taken out), or (EDIT, the rigs, picked, taken out), or
-    None when cancelled."""
+    PIN-07: with warn, it opens on one warning naming the pins skipped for their live checkouts, whose Ignore loads them.
+    TOOL-09: a tab for each of the tools, the tool's selected; t or a click on a tab chooses another, and the app's
+    tool is the one chosen. One tool shows alone and read-only, marked detected when rig found it on PATH. Exits with
+    (the rigs, each pin and whether to load it, the plugins picked, the plugins taken out), or (EDIT, the rigs, picked,
+    taken out), or None when cancelled."""
     from rich.text import Text
     from textual.app import App, ComposeResult
     from textual.binding import Binding
@@ -1517,9 +1773,11 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
     from textual.geometry import Region
     from textual.screen import ModalScreen
     from textual.widget import Widget
-    from textual.widgets import Button, DirectoryTree, Footer, Static
+    from textual.widgets import Button, DirectoryTree, Footer, Static, Tab, Tabs
 
     names = [rig["name"] for rig in columns]
+    tools = list(tools or [AGENT])
+    tool = tool if tool in tools else tools[0]
     defaults = any(rig["default"] for rig in columns)
 
     def legend(states: list[str], live: bool) -> Text:
@@ -1573,7 +1831,9 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     lines[1].append(" " * cells(text))
             for index, plugin_id in enumerate(layout.rows):
                 line = Text()
-                loaded = any(p == plugin_id or p.split("@")[0] == plugin_id for p in current.sources)
+                offer = app.offer(plugin_id)
+                loaded = any(p == plugin_id or p.split("@")[0] == plugin_id for p in current.sources) \
+                    or bool(offer and offer.alone and app.load(offer))
                 for text, column in layout.row(index):
                     if column == -1:
                         style = "" if loaded else MUTED
@@ -1854,9 +2114,12 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         LAYOUT = layout
         ENABLE_COMMAND_PALETTE = False
         BINDINGS = [Binding("g", "launch", "Go", show=False), Binding("shift+enter", "launch", show=False),
-                    Binding("q", "cancel", "Cancel"), Binding("escape", "escape", show=False)]
+                    Binding("q", "cancel", "Cancel"), Binding("escape", "escape", show=False),
+                    *([Binding("t", "next_tool", "Tool")] if len(tools) > 1 else [])]
         CSS = f"""
         Screen.picker {{ border: round $border; border-title-align: center; border-title-color: $text; }}
+        #tools {{ height: 2; }}
+        #tools.alone Tab {{ color: $text; }}
         #summary, #sandbox {{ padding: 0 1; }}
         #scroll {{ height: 1fr; border: round $border; padding: 0 1; border-title-align: right;
                    scrollbar-size-vertical: 1; }}
@@ -1884,14 +2147,20 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             use_theme(self)
             self.current = initial
             self.pin_choices: dict[str, bool] = {}
+            self.tool = tool
 
         def compose(self) -> ComposeResult:
+            alone = len(tools) == 1
+            marked = lambda t: Text.assemble(tool_name(t), ("  detected", MUTED)) if alone and detected else tool_name(t)
+            tabs = Tabs(*[Tab(marked(t), id=f"tool-{t}") for t in tools], active=f"tool-{self.tool}", id="tools",
+                        classes="alone" if alone else "")
+            tabs.can_focus = False
+            yield tabs
             yield Static(id="summary")
             with ScrollableContainer(id="scroll") as scroll:
                 scroll.can_focus = False
                 yield Picker()
-            if AGENT == CLAUDE:
-                yield Static(f"sandbox: {'on' if sandbox else 'off'}", id="sandbox")
+            yield Static(f"sandbox: {'on' if sandbox else 'off'}", id="sandbox")
             with Horizontal(id="bar"):
                 yield Footer()
                 yield Rocket()
@@ -1922,7 +2191,18 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             """PIN-07: the pins loading whose checkouts the launch starts in or above."""
             return {offer.pin["plugin"] for offer in self.current.offered if offer.live and self.load(offer)}
 
+        def on_tabs_tab_activated(self, event: Tabs.TabActivated) -> None:
+            """TOOL-09: a tab chosen, by t or a click, chooses its tool; Claude Code's sandbox shows on its tab only."""
+            if event.tab is not None and event.tab.id:
+                self.tool = event.tab.id.removeprefix("tool-")
+            self.query_one("#sandbox").display = self.tool == CLAUDE
+
+        def action_next_tool(self) -> None:
+            if not isinstance(self.screen, (PinDialog, FolderBrowser, LiveWarning)):
+                self.query_one(Tabs).action_next_tab()
+
         def show(self) -> None:
+            self.query_one("#sandbox").display = self.tool == CLAUDE
             self.query_one("#summary", Static).update(summary(self.current))
             self.query_one("#scroll").border_title = legend([self.state(c) for c in range(len(names))], bool(self.live()))
             picker = self.query_one(Picker)
@@ -2022,7 +2302,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             """PIN-03, PIN-18: pin the checkout at path for the row's plugin, or say why not."""
             name, held = plugin_id.split("@")[0], manifest_name(path)
             if held is None:
-                return f"{display(path)} holds no plugin manifest (.claude-plugin/plugin.json); pick the plugin's folder."
+                return f"{display(path)} holds no plugin manifest ({MANIFEST_NAMES}); pick the plugin's folder."
             if held != name:
                 return f"{display(path)} holds {held}, not {name}."
             pin = new_pin(path.resolve(), name)
@@ -2621,7 +2901,7 @@ def editor_app(edits: RigEdits):
             tree.clear()
             for key, text in self.entries():
                 tree.root.add_leaf(text, data=key)
-            tree.border_subtitle = f"claude launches {label([n for n in edits.order() if n in edits.default])}"
+            tree.border_subtitle = f"a launch loads {label([n for n in edits.order() if n in edits.default])}"
             kind, key = self.current
             if ((kind in ("draft", "heading") and key >= len(edits.drafts()))
                     or (kind == "rig" and key not in edits.order())):
@@ -2753,14 +3033,12 @@ def editor_app(edits: RigEdits):
             self.app.push_screen(RigDialog("New rig", None), made)
 
         def save_draft(self, index: int) -> None:
-            """SETUP-04: name the draft, then save it with the rest of the edits."""
+            """SETUP-04: name the draft, which makes it a rig, an unsaved change like any other."""
             suggested, _ = edits.drafts()[index]
 
             def kept(name) -> None:
                 if name:
                     self.attempt(lambda: edits.keep_draft(index, name), then=name)
-                    if name in edits.rigs:
-                        self.save()
 
             self.app.push_screen(RigDialog("Save draft as a rig", suggested), kept)
 
@@ -3103,6 +3381,14 @@ _rig_compdef_claude() {{
 add-zsh-hook precmd _rig_compdef_claude
 """
 GROK_SNIPPET_TEXT = 'grok() { rig grok "$@" }\n'
+CODEX_SNIPPET_TEXT = 'codex() { rig codex "$@" }\n'
+TOOL_SNIPPETS = {GROK: GROK_SNIPPET_TEXT, CODEX: CODEX_SNIPPET_TEXT}  # TOOL-05: the tools besides Claude Code
+
+
+def snippet_text(claude: bool, tools: list[str]) -> str:
+    """TOOL-05: the snippet that makes claude, where it's rig's to define, and each of the tools run rig."""
+    head = SNIPPET_TEXT if claude else f"{SNIPPET_SENTINEL}: written by `rig install-cli`.\n"
+    return head + "".join(TOOL_SNIPPETS[tool] for tool in tools)
 
 
 def ours(origin: str | None) -> bool:
@@ -3112,23 +3398,25 @@ def ours(origin: str | None) -> bool:
 
 def install_claude_function() -> None:
     """TOOL-05: make `claude` run rig, unless another shell function already defines claude, and
-    `grok` too where grok is on PATH and no other shell function defines it."""
+    `grok` and `codex` too, each where it's on PATH and no other shell function defines it."""
     import shutil
     origin = claude_function_origin()
-    text = ""
-    if ours(origin):
-        text = SNIPPET_TEXT
-    else:
+    claude = ours(origin)
+    if not claude:
         print(f"  · claude is a shell function from {origin}; left as is")
-    if shutil.which(GROK):
-        grok_origin = claude_function_origin(GROK)
-        if ours(grok_origin):
-            text = (text or f"{SNIPPET_SENTINEL}: written by `rig install-cli`.\n") + GROK_SNIPPET_TEXT
-            print("  ✓ grok runs rig from new shells")
+    tools = []
+    for tool in TOOL_SNIPPETS:
+        if not shutil.which(tool):
+            continue
+        tool_origin = claude_function_origin(tool)
+        if ours(tool_origin):
+            tools.append(tool)
+            print(f"  ✓ {tool} runs rig from new shells")
         else:
-            print(f"  · grok is a shell function from {grok_origin}; left as is")
-    if not text:
+            print(f"  · {tool} is a shell function from {tool_origin}; left as is")
+    if not claude and not tools:
         return
+    text = snippet_text(claude, tools)
     make_zsh_dir(SNIPPET.parent)
     SNIPPET.write_text(text)
     zshrc = Path.home() / ".zshrc"
@@ -3238,22 +3526,20 @@ _rig_sessions() {
 
 _rig() {
   local -a commands=(
-    'use:Launch Claude Code with the base rig and the named rigs'
+    'use:Launch with the base rig and the named rigs'
     'list:List the rigs with their plugins'
     'setup:Edit the rigs in a full-screen editor'
     'pin:Use a local plugin checkout in place of the installed copy; bare pin pins this folder'
     'pins:List the pins'
     'unpin:Stop using a pinned checkout; bare unpin unpins this folder'
-    'install-cli:Put rig on PATH with completions, and make claude and grok run rig'
+    'install-cli:Put rig on PATH with completions, and make claude, grok, and codex run rig'
     'doctor:Check the rig command, the claude function, and tab completion, then run claude doctor'
   )
-  local ret=1
-  if [[ $words[2] == rig ]]; then
+  local ret=1 tool=$service
+  if (( CURRENT > 2 )) && [[ $words[2] == (claude|grok|codex) ]] && [[ $service == rig ]]; then
+    tool=$words[2]
     words=($words[1] $words[3,-1])
     (( CURRENT-- ))
-  elif (( CURRENT == 2 )) && [[ $service == claude ]] && [[ $PREFIX != -* ]]; then
-    local -a prefix=('rig:rig commands')
-    _describe -t rig-prefix 'rig' prefix && ret=0
   fi
   if [[ $words[CURRENT-1] == (--resume|-r) ]] && [[ $PREFIX != -* ]]; then
     _rig_sessions
@@ -3267,7 +3553,15 @@ _rig() {
       _describe -t rig-flags 'rig flag' flags && ret=0
     else
       _describe -t rig-commands 'rig command' commands && ret=0
-      _rig_help_commands _rig_claude_cmds 'Claude Code command' && ret=0
+      if [[ $tool == rig ]]; then
+        local -a tools=()
+        whence -p claude >/dev/null && tools+=('claude:Launch Claude Code')
+        whence -p grok >/dev/null && tools+=('grok:Launch Grok Build')
+        whence -p codex >/dev/null && tools+=('codex:Launch Codex')
+        (( $#tools )) && _describe -t rig-tools 'tool' tools && ret=0
+      elif [[ $tool == claude ]]; then
+        _rig_help_commands _rig_claude_cmds 'Claude Code command' && ret=0
+      fi
     fi
     return ret
   fi
@@ -3411,7 +3705,10 @@ def check_claude_runs_rig(probe: dict[str, str]) -> Check:
         where = display(origin) if origin else "an unknown file"
         return (False, f"claude is a shell function from {where}",
                 f"remove that claude function, then {FIX_INSTALL}")
-    if SNIPPET.read_text() not in (SNIPPET_TEXT, SNIPPET_TEXT + GROK_SNIPPET_TEXT):
+    from itertools import combinations
+    written = {snippet_text(True, list(tools)) for size in range(len(TOOL_SNIPPETS) + 1)
+               for tools in combinations(TOOL_SNIPPETS, size)}
+    if SNIPPET.read_text() not in written:
         return False, f"{display(SNIPPET)} is out of date", FIX_INSTALL
     return True, f"claude runs rig ({display(SNIPPET)})", ""
 
@@ -3474,16 +3771,19 @@ def cmd_doctor(args: list[str]) -> int:
     return 1 if not all(ok for ok, _, _ in checks) else status
 
 
-USAGE = f"""usage: rig                              pick the rigs and pins, then launch (as --select)
+USAGE = f"""usage: rig                              pick the tool, rigs, and pins, then launch (as --select)
        rig <command> [<args>...]
-       rig <claude args>...            launch Claude Code with the default rigs
+       rig <tool args>...              launch a tool on PATH with the default rigs, asking which
+                                       when there's more than one
+       rig claude [<args>...]          the same, launching Claude Code without asking
        rig grok [<args>...]            the same for Grok Build
+       rig codex [<args>...]           the same for Codex
 
 Commands:
-  use <rig>... [<claude args>]
-                             launch Claude Code with the base rig and the named rigs,
-                             separated by spaces or commas; `full` is every plugin,
-                             and `none` stock Claude Code with no plugins (asks first)
+  use <rig>... [<tool args>]
+                             launch with the base rig and the named rigs, separated by
+                             spaces or commas; `full` is every plugin, and `none` the
+                             stock tool with no plugins (asks first)
   list [--json|--graph]      list the rigs with their plugins; --graph tabulates plugins
                              against rigs
   setup                      edit the rigs in a full-screen editor: their plugins and the
@@ -3494,17 +3794,19 @@ Commands:
   unpin [<path|name>...]     stop using a pinned checkout; with no arguments, the one
                              this folder is in
   install-cli                put rig on PATH with tab completion, and make claude run rig,
-                             and grok too when it's on PATH
+                             and grok and codex too when they're on PATH
   doctor                     check the rig command, the claude function, and tab completion
                              in a new zsh, then run Claude Code's doctor
 
-Anything else goes to Claude Code: its subcommands run unchanged, and its options
-and a prompt start a session with the default rigs. rig refuses a word that is
-neither command, and an option neither takes; put a one-word prompt after `--`. The install makes `claude` run
-`rig claude`, which does the same, and launches the default rigs when given no
-arguments. `rig rig <command>` is the same as `rig <command>`. `rig grok` does the
-same for Grok Build, giving each launch a grok home of its own; `--sandbox` there is
-grok's.
+Anything else goes to the tool: its subcommands run unchanged, and its options and
+a prompt start a session with the default rigs. `rig` alone launches the one tool
+on PATH, or, with more than one, opens the picker on a tab for each so you choose;
+t moves to the next tab. `rig claude`, `rig grok`, and `rig codex` name the tool,
+and the install makes `claude`, `grok`, and `codex` run them. rig refuses a word
+that is neither its command nor the tool's, and an option neither takes; put a
+one-word prompt after `--`.
+Grok Build and Codex each get a home of their own for the launch; `--sandbox`
+there is the tool's.
 
   --sandbox                  with a launch: run Bash in Claude Code's sandbox without
                              prompting, failing if it's unavailable and allowing no
@@ -3542,16 +3844,27 @@ def bare() -> int:
     return 0
 
 
+def subcommand_tool(word: str) -> str | None:
+    """TOOL-03, TOOL-10: the tool whose command the first argument is: the named tool's, or, for a launch as `rig`,
+    the one tool on PATH whose `--help` lists it, refusing a command more than one lists."""
+    if word.startswith("-"):
+        return None
+    if NAMED:
+        return AGENT if word in claude_subcommands() else None
+    tools = [tool for tool in tools_on_path() if word in claude_help(tool)[0]]
+    if len(tools) > 1:
+        fail(f"{word} is a command of {' and '.join(map(tool_name, tools))}; name the tool: "
+             f"{name_the_tool(tools, f' {word}')}")
+    return tools[0] if tools else None
+
+
 def main(argv: list[str]) -> int:
-    global AGENT
-    as_claude = argv[:1] in (["claude"], ["grok"])
+    global AGENT, NAMED
+    as_claude = argv[:1] in ([CLAUDE], [GROK], [CODEX])
     if as_claude:
-        AGENT = argv[0]
+        AGENT, NAMED = argv[0], True
         argv = argv[1:]
-    if argv[:1] == ["rig"]:
-        argv = argv[1:]
-        as_claude = False
-    elif argv[:1] and argv[1:2] and argv[1] in CLAUDE_SUBCOMMANDS_TAKEN.get(argv[0], ()):
+    if argv[:1] and argv[1:2] and argv[1] in CLAUDE_SUBCOMMANDS_TAKEN.get(argv[0], ()):
         argv = argv[1:]
     if not argv and not as_claude:
         return bare()
@@ -3563,7 +3876,8 @@ def main(argv: list[str]) -> int:
         return 0
     if argv and argv[0] in COMMANDS:
         return COMMANDS[argv[0]](argv[1:])
-    if argv and not argv[0].startswith("-") and argv[0] in claude_subcommands():
+    if argv and (tool := subcommand_tool(argv[0])):
+        AGENT = tool
         exec_claude(argv)
     if argv and not as_claude and not argv[0].startswith("-") and not re.search(r"\s", argv[0]):
         config = load_config()

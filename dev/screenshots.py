@@ -37,7 +37,7 @@ def load_rig():
     return module
 
 
-async def picker(rig, name: str, selected: list[str], keys: list[str]) -> None:
+async def picker(rig, name: str, selected: list[str], keys: list[str], **tools) -> None:
     pins = [{"plugin": "widget", "path": str(Path.home() / "src" / "acme" / "widget"),
              "pinned_at": "2026-11-20T09:00:00+00:00"}]
     rig.write_pins(pins)
@@ -45,7 +45,7 @@ async def picker(rig, name: str, selected: list[str], keys: list[str]) -> None:
     plan_for = lambda names, *picks: rig.plan(names, rigs, set(INSTALLED), pins, Path.home() / "src" / "acme" / "shop", *picks)
     columns = [{"name": n, "default": n in DEFAULT, "plugins": INSTALLED if n == "full" else rigs[n]["plugins"]}
                for n in rig.rig_order(rigs)]
-    app = rig.select_app(plan_for, columns, INSTALLED, pins, plan_for(selected), False, "rig --select")
+    app = rig.select_app(plan_for, columns, INSTALLED, pins, plan_for(selected), False, "rig --select", **tools)
     await shoot(app, name, keys)
 
 
@@ -72,6 +72,7 @@ async def main() -> None:
         os.environ["TEXTUAL_ANIMATIONS"] = "none"
         rig = load_rig()
         await picker(rig, "picker", ["web"], ["right", "space"])
+        await picker(rig, "picker-tools", ["web"], [], tools=["claude", "grok", "codex"], tool="codex")
         await editor(rig, "setup", ["down", "down"])
 
 

@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+- **`rig` no longer assumes Claude Code.** `claude`, `grok`, and
+  `codex` (or `rig claude`, `rig grok`, `rig codex`) name their tool and launch
+  it without asking. `rig` on its own finds the tools on your PATH: with one,
+  it launches that one; with more than one, the picker opens with a tab for
+  each, even for `rig use web`, starting on the tool you launched last. `t`
+  moves between the tabs. With no terminal to ask at, `rig -p …` and the like
+  stop and name `rig claude`, `rig codex`, and so on; scripts that relied on
+  `rig` meaning Claude Code should say `rig claude`.
+- A launch's options narrow the tools on offer: `rig -m gpt-5` offers only the
+  tools that take `-m`. A tool's own command through `rig`, such as
+  `rig mcp list`, runs the tool that has it, and asks you to name the tool when
+  more than one does.
+- `rig rig <command>`, and so `claude rig <command>`, is gone: rig's commands
+  already run after `claude` (`claude list`, `claude pin`), and `rig claude`,
+  `rig grok`, and `rig codex` name the tool.
+- Naming a draft in `rig setup` makes it a rig without saving: it waits, with
+  your other changes, for the next `s`, rather than writing them all at once.
+- The rig editor's default line reads "a launch loads …" in place of
+  "claude launches …", since a launch can start any of the three tools.
+- Tab completion offers `claude`, `grok`, and `codex` after `rig`, each when
+  it's on your PATH, and Claude Code's own commands after `claude` or
+  `rig claude`.
+- **Codex support.** `codex`, or `rig codex`, launches Codex with the same
+  rigs, folder rules, picker, and pins as `claude`. A rig's plugins match
+  Codex's own installs by name; the launch turns them on and every other plugin
+  Codex installed from a marketplace off, for that session only, and leaves
+  `~/.codex/config.toml` alone. rig names a rig plugin Codex hasn't installed,
+  with the `codex plugin add` that would add it, and stops the launch if Codex
+  ignores the plugin settings it passes.
+- A pin loads in Codex as `<plugin>@rig-pins`: each launch copies the
+  checkout's files into a Codex home of its own under `~/.rig/codex/`, so an
+  edit reaches the next launch without pinning again. History, sessions,
+  sign-in, and settings stay in `~/.codex`, so `codex resume` finds a session
+  rig started. `/rig:install-rig` makes `codex` run rig when Codex is on your
+  PATH. Codex's own commands, such as `codex exec`, run unchanged.
+- `rig pin` accepts a checkout that holds only `.codex-plugin/plugin.json`.
+
 ## 1.0.3
 
 - A `/rig` switch whose relaunch loads a pinned checkout you're in, or above,

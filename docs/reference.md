@@ -5,16 +5,17 @@
 | Command | Does |
 | --- | --- |
 | `claude [<args>]` | launch with the base rig and the default rigs; installed by `/rig:install-rig` to run `rig claude` |
-| `rig` | open the picker, then launch; first-run setup first when there are no rigs |
-| `rig use <rig>... [<args>]` | launch with the base rig and the named rigs, separated by spaces or commas; `full` is every installed plugin, `none` is stock Claude Code (asks first) |
+| `rig` | open the picker, then launch the tool you choose there; first-run setup first when there are no rigs |
+| `rig use <rig>... [<args>]` | launch with the base rig and the named rigs, separated by spaces or commas; `full` is every installed plugin, `none` is the stock tool (asks first) |
 | `rig list [--graph\|--json]` | list the rigs with their plugins, marking the defaults in this folder and the rule behind each; `--graph` tabulates plugins against rigs |
 | `rig setup` | open the rig editor |
 | `rig pin [<path\|name>...]` | use a local checkout in place of the installed plugin; with no arguments, the checkout you're in |
 | `rig pins` | list the pins and how long each has been pinned |
 | `rig unpin [<path\|name>...]` | stop using a pinned checkout; with no arguments, the one you're in |
 | `rig doctor` | check the `rig` command, the `claude` function, and tab completion in a new zsh, then run Claude Code's doctor |
-| `rig install-cli` | what `/rig:install-rig` runs: put `rig` on PATH with tab completion, and make `claude` run rig, and `grok` when grok is on your PATH |
+| `rig install-cli` | what `/rig:install-rig` runs: put `rig` on PATH with tab completion, and make `claude` run rig, and `grok` and `codex` when they're on your PATH |
 | `rig grok [<args>]` | the same as `rig claude [<args>]`, launching [Grok Build](/tools); installed as `grok` when grok is on your PATH |
+| `rig codex [<args>]` | the same as `rig claude [<args>]`, launching [Codex](/tools); installed as `codex` when Codex is on your PATH |
 | `/rig [<rig>...]` | in a Claude Code session: open the picker and switch, or switch straight to the named rigs |
 
 | Option | Does |
@@ -23,9 +24,12 @@
 | `--version` | print rig's version |
 | `-h`, `--help` | list every command and option |
 
-Anything else goes to Claude Code. Its subcommands run unchanged, and its
-options and a prompt start a session with the default rigs. rig refuses a word
-that is neither, so put a one-word prompt after `--`. `claude plugin pin` and
+Anything else goes to the tool. Its subcommands run unchanged, and its
+options and a prompt start a session with the default rigs. Through `claude`,
+`grok`, or `codex`, the tool is that one; through `rig`, it's the one on your
+PATH, or the one you choose in the picker when there's more than one (see
+[Choosing the tool](/tools#choosing-the-tool)). rig refuses a word that is
+neither its command nor the tool's, so put a one-word prompt after `--`. `claude plugin pin` and
 `claude plugin unpin` are the same as `rig pin` and `rig unpin`.
 
 Tab completion offers the rigs after `rig use`, the pinnable names after
@@ -43,6 +47,7 @@ folder, newest first, each with its title.
 | click in a rig's column | toggle the rig |
 | `p` | pin the plugin on the cursor's row, or open its pin |
 | `e` | open the rig editor, then come back |
+| `t`, click a tab | choose the next tool, when the launch offers more than one |
 | `g`, `shift+enter`, the 🚀 | launch, or in `/rig`, switch |
 | `q` | cancel |
 | `escape` | close the message on show, else cancel |
@@ -75,7 +80,7 @@ pin the rigs don't settle), a toast says what and the cursor starts on its row.
 | `<` | put the highlighted plugin on `base`, taking it out of the selected rig |
 | `r` | edit the selected rig's [rules](/rigs#rigs-that-pick-themselves-folder-rules) in your editor |
 | `x` | delete the selected rig, or dismiss the selected draft for good; `base` and `full` stay |
-| `s` | save to `~/.rig/rigs.yml`; on a draft, name it and save it as a rig |
+| `s` | save to `~/.rig/rigs.yml`; on a draft, name it to make it a rig, saved with your next `s` |
 | `q` | quit; with unsaved changes, asks first: `q` saves and quits, `d` discards, `escape` goes back |
 | `escape` | close the message on show |
 

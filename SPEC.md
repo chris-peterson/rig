@@ -1,8 +1,11 @@
 # rig specification
 
-rig launches Claude Code, or Grok Build, with a chosen set of plugins (a rig),
+rig launches Claude Code, Grok Build, or Codex with a chosen set of plugins (a rig),
 loads pinned local plugin checkouts into every launch, and can run a Claude
-Code session inside Claude Code's sandbox.
+Code session inside Claude Code's sandbox. It assumes none of the three: a
+launch through `claude`, `grok`, or `codex` names its tool, and a launch
+through `rig` finds the tools on PATH and, where there's more than one, lets
+the user choose.
 
 Requirements use [EARS syntax](https://alistairmavin.com/ears). Each is one of:
 Ubiquitous (`The <system> shall …`), State-Driven (`While …`), Event-Driven
@@ -32,8 +35,12 @@ below its category's heading, so every requirement has a linkable anchor
 - **sandbox**: Claude Code's sandbox for Bash commands, which a launch can turn
   on.
 - **launch**: one start of a tool through rig.
-- **tool**: the coding agent a launch starts: Claude Code, or Grok Build when
-  the launch is `rig grok`.
+- **tool**: the coding agent a launch starts: Claude Code, Grok Build, or
+  Codex. A launch *names* its tool when it runs as `rig claude`, `rig grok`, or
+  `rig codex`, as the `claude`, `grok`, and `codex` shell functions do; a
+  launch as `rig` alone *offers* the tools it finds on PATH.
+- **tool tabs**: the row of tools across the top of the picker, one tab for
+  each tool the launch offers.
 - **switch**: moving a session to other rigs, carrying its conversation over.
 
 ## Requirements
@@ -48,8 +55,9 @@ plugins it loads.
 #### `DEFINE-02`
 If the rig definitions give a rig anything but plugins and rules, give the base
 rig rules, give a rule a condition other than `path` and `exists` or no
-condition at all, define a rig named `full` or `none`, or define no rig named
-`base`, then the system shall refuse the launch, saying which.
+condition at all, define a rig named `full` or `none`, define no rig named
+`base`, or list as a default a rig they don't define, then the system shall
+refuse the launch, saying which.
 
 ### `COMPOSE`
 Which rigs a launch loads
@@ -84,6 +92,10 @@ and launch only once the user at the terminal confirms.
 #### `COMPOSE-08`
 If a launch names `none` along with other rigs, or no one is at a terminal to
 confirm it, then the system shall refuse the launch.
+
+#### `COMPOSE-09`
+If `rig use` names no rig before its other arguments, or its first name isn't
+a rig, then the system shall refuse the launch, naming the rigs.
 
 ### `RULE`
 Folder rules
@@ -155,7 +167,8 @@ rig definitions.
 #### `SETUP-04`
 While the rig editor is open, the system shall show a draft rig for each group
 of installed plugins that no rig names, whether the settings turn them on or
-off, saving a draft only once the user keeps it under a name.
+off, making a draft a rig only once the user keeps it under a name, as an
+unsaved change like any other.
 
 #### `SETUP-04a`
 Where the `enabledPlugins` block of the user's Claude Code settings file
@@ -266,6 +279,11 @@ When the rig definitions file changes outside the rig editor, the system shall
 take up the change if the editor has none unsaved, or else keep its own and
 say that saving would write over the change.
 
+#### `EDITOR-18`
+If the user names a rig with anything but letters, digits, `.`, `_`, and `-`,
+or with a first character that isn't a letter or digit, then the system shall
+refuse the name, saying which characters a name takes.
+
 ### `PIN`
 Local pins
 
@@ -281,7 +299,9 @@ names none, under the folder an existing pin's checkout and its `origin` show
 that host's clones live in.
 
 #### `PIN-03`
-If a pin target holds no plugin manifest, then the system shall refuse the pin.
+If a pin target holds no plugin manifest, `.claude-plugin/plugin.json` or
+`.codex-plugin/plugin.json`, then the system shall refuse the pin; the pin
+takes the plugin's name from the first of the two it holds.
 
 #### `PIN-04`
 If a pinned checkout is missing at launch, then the system shall stop the
@@ -352,7 +372,7 @@ escape or a click on its ✕.
 #### `PIN-14`
 When the user runs `rig pin` or `rig unpin` with no arguments, the system shall
 act on the checkout the working directory is in: for `pin`, the nearest folder
-at or above it that holds a plugin manifest; for `unpin`, the pin whose
+at or above it that holds a plugin manifest, either one PIN-03 names; for `unpin`, the pin whose
 checkout holds it.
 
 #### `PIN-15`
@@ -377,9 +397,19 @@ to none, open a folder browser.
 
 #### `PIN-18`
 When the user pins a folder from the picker's folder browser, the system shall
-pin it for the row's plugin, refusing a folder that holds no plugin manifest or
-holds another plugin's and saying why, and close the browser on escape or a
+pin it for the row's plugin, refusing a folder that holds neither plugin
+manifest PIN-03 names, or holds another plugin's, and saying why, and close the browser on escape or a
 click on its ✕.
+
+#### `PIN-19`
+If `rig pin` names a plugin already pinned at another checkout, then the system
+shall refuse the pin, naming `rig unpin`; where the checkout is already the
+plugin's pin, it shall say so and change nothing.
+
+#### `PIN-20`
+If `rig unpin` names a path or name that matches no pin, or a name more than
+one pin matches, or runs with no arguments where no pin's checkout holds the
+working directory, then the system shall refuse it, naming the pins.
 
 _No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
 sandbox is Claude Code's. The ID is not reused._
@@ -394,14 +424,15 @@ unchanged.
 #### `LAUNCH-02`
 When a launch starts, the system shall print the rigs, the rule that made each
 rig a default, the pins, and the sandbox state (Claude Code) or the tool's name
-(Grok Build) before the tool starts.
+(Grok Build, Codex) before the tool starts.
 
 #### `LAUNCH-03`
 When the user runs `rig` with arguments that start with an option or a prompt
 of more than one word, the system shall launch the default rig and pass the
 arguments to the tool; if they start with a single word that is neither
 rig's command nor the tool's, then the system shall refuse it as an unknown
-command.
+command. Where the launch names its tool, the system shall pass such a word to
+the tool as its prompt, as the tool itself would take it.
 
 #### ~~`LAUNCH-04`~~
 ~~When the first argument is a Claude Code subcommand, the system shall run~~
@@ -412,9 +443,10 @@ _Retired 2026-11-24: moved to [TOOL-03](#tool-03). The ID is not reused._
 #### `LAUNCH-05`
 When an interactive launch has arguments and no `--select`, the system shall
 launch without the picker, whatever it has to install or pins to choose, each
-pin loading as the picker would offer it, unless it skips a pin it would
-otherwise load because the working directory is in or above its checkout: then
-it shall open the picker first, with PIN-07's warning. When the picker opens on
+pin loading as the picker would offer it, unless it offers more than one tool
+(TOOL-07), or skips a pin it would otherwise load because the working
+directory is in or above its checkout: then it shall open the picker first,
+with PIN-07's warning for such a pin. When the picker opens on
 a launch with a plugin to install or a pin to choose, it shall start with its
 cursor on the first pin to choose, else the first plugin to install, and a
 notice naming each pin the rigs leave out that has an installed copy, and the
@@ -427,7 +459,8 @@ exit status.
 
 #### `LAUNCH-07`
 Where a launch passes `--select`, the system shall first show a picker headed
-`rig select` with the command line that opened it: the plugins against the rigs as
+`rig select` with the command line that opened it, under the tool tabs
+(TOOL-09): the plugins against the rigs as
 `rig list --graph` shows them, with `full` among the rigs, each row on one line,
 marking under each rig whether the launch loads it whole or in part, with one
 cursor on a rig's name or a plugin's row that the arrow keys, `h`, `j`, `k`,
@@ -542,27 +575,70 @@ pick or start a conversation.
 The tool a launch starts
 
 #### `TOOL-01`
-The system shall launch Claude Code unless the user runs `rig grok`, reading the
-same rig definitions and pins whichever tool a launch starts.
+The system shall launch the tool a launch names, or else the one it offers or
+the user chooses, reading the same rig definitions and pins whichever tool a
+launch starts.
+
+> Rationale: nothing yet calls for a rig's plugins, or a pin, to differ by
+> tool, so every tool reads the same ones and the picker's graph is the same on
+> every tab. The tool tabs leave room for that to change: a later revision may
+> let a rig, a default, or a pin apply to some tools and not others, shown on
+> the tabs it applies to.
 
 #### `TOOL-02`
-When the user runs `rig claude` or `rig grok`, the system shall treat the
-arguments that follow as arguments to `rig`, launching that tool with the
-default rigs when none follow.
+When the user runs `rig claude`, `rig grok`, or `rig codex`, the system shall
+treat the arguments that follow as arguments to `rig`, launching that tool
+without asking which, with the default rigs when none follow.
 
 #### `TOOL-03`
 When the first argument is a command the tool's `--help` lists, the system
-shall run the tool with the arguments unchanged, without loading a rig.
+shall run the tool with the arguments unchanged, without loading a rig; for a
+launch as `rig`, the tool is the one on PATH whose `--help` lists it.
 
 #### `TOOL-04`
 If a launch's arguments carry, before any `--`, an option that neither rig nor
 the tool's `--help` lists, then the system shall refuse the launch before the
-picker opens, naming the option.
+picker opens, naming the option; a launch as `rig` offers only the tools that
+take each of its options, and is refused when none does.
 
 #### `TOOL-05`
 Where no other shell function defines `claude`, the install shall make `claude`
-run `rig claude`; and where Grok Build is on PATH and no other shell function
-defines `grok`, make `grok` run `rig grok`.
+run `rig claude`; where Grok Build is on PATH and no other shell function
+defines `grok`, make `grok` run `rig grok`; and where Codex is on PATH and no
+other shell function defines `codex`, make `codex` run `rig codex`.
+
+#### `TOOL-06`
+When a launch runs as `rig`, the system shall offer each tool it launches that
+is on PATH, in the order Claude Code, Grok Build, Codex, launching the one it
+offers without asking where it offers only one; where none is on PATH, it shall
+refuse the launch, naming the three commands it looks for.
+
+#### `TOOL-07`
+When an interactive launch as `rig` offers more than one tool, the system shall
+open the picker so the user chooses the tool, whatever the launch's arguments,
+with the tab of the tool rig launched last selected, else the first tool it
+offers.
+
+> Rationale: a launch as `rig` doesn't say which tool it wants, so rig shouldn't
+> assume one; a launch through `claude`, `grok`, or `codex` already did.
+
+#### `TOOL-08`
+If a launch as `rig` offers more than one tool, and no one is at a terminal to
+choose or the launch names `none`, then the system shall refuse the launch,
+naming `rig <tool>` for each tool it offers.
+
+#### `TOOL-09`
+The picker shall show a tab for each tool the launch offers above the graph,
+the chosen tool's tab selected, choosing a tool on `t`, which moves to the next
+tab and wraps, or a click on its tab; where the launch names its tool or offers
+only one, it shall show that tool's tab alone and read-only, marked `detected`
+when rig found it on PATH. While Claude Code's tab is selected, the picker
+shall show the launch's sandbox state under the graph.
+
+#### `TOOL-10`
+If the first argument of a launch as `rig` is a command the `--help` of more
+than one tool on PATH lists, then the system shall refuse it, naming
+`rig <tool> <command>` for each.
 
 ### `CLAUDE`
 Launching Claude Code
@@ -589,6 +665,14 @@ sets it, and say so before Claude Code starts.
 > its billed classifier fallback. Claude Code 2.1.327 announced that fallback's
 > removal, so this requirement expires with it; retire it once #95982 is fixed.
 
+#### `CLAUDE-05`
+If a Claude Code launch's arguments carry `--settings`, then the system shall
+refuse the launch, naming the user's and the project's settings files to put
+those settings in.
+
+> Rationale: rig starts Claude Code with a `--settings` of its own (CLAUDE-01),
+> and a second one replaces the first rather than adding to it.
+
 #### `CLAUDE-04`
 Where a Claude Code launch passes `--sandbox`, the system shall start Claude Code with the
 sandbox on, running sandboxed commands without a permission prompt, failing if
@@ -599,7 +683,8 @@ Launching Grok Build
 
 #### `GROK-01`
 When a launch starts Grok Build, the system shall start it with a grok home of
-its own for that launch, linking each entry of the user's grok home other than
+its own for that launch, linking each entry of the user's grok home
+(`$GROK_HOME` where the environment sets it, else `~/.grok`) other than
 `config.toml` and `plugins`, so the launch writes no file another grok session
 reads.
 
@@ -618,7 +703,8 @@ standing in for the installed copy.
 When Grok Build exits, the system shall carry each file the session wrote in
 the launch's grok home back to the user's: a changed `config.toml` with the
 user's own `[plugins]` table kept, and each other entry the session created or
-replaced; then remove the launch's grok home and exit with Grok Build's exit
+replaced, keeping the user's own where both hold a folder by the same name and
+naming it; then remove the launch's grok home and exit with Grok Build's exit
 status.
 
 #### `GROK-05`
@@ -645,6 +731,99 @@ first numbered path no running Grok Build launch holds, so a later launch
 reuses the path, and a command grok remembers as always allowed from a pinned
 plugin keeps applying.
 
+### `CODEX`
+Launching Codex
+
+#### `CODEX-01`
+When a launch starts Codex, the system shall start it with a Codex home of its
+own, at the first numbered path no running Codex launch holds, linking each
+entry of the user's Codex home (`$CODEX_HOME` where the environment sets it,
+else `~/.codex`) other than `plugins`, and pointing
+`CODEX_SQLITE_HOME` at the user's Codex home unless the environment sets it, so
+the session's history, sessions, and settings land where plain `codex` finds
+them.
+
+> Rationale: Codex reads its plugins only from `$CODEX_HOME/plugins/cache`, and
+> has no flag like Claude Code's `--plugin-dir`. Codex writes `config.toml`
+> through a link in place, so hook trust granted in a session persists, and
+> `CODEX_SQLITE_HOME` keeps its SQLite stores and their `-wal` and `-shm` files
+> beside the user's (checked against Codex 0.172.0, 2026-11-30). The reused
+> path keeps a command Codex remembers as approved from a pin's scripts
+> applying, as GROK-09 does for Grok Build.
+
+#### `CODEX-02`
+When a launch starts Codex, the system shall fill the launch's `plugins` folder
+with a link to each entry of the user's other than `cache`, and its `cache`
+folder with a link to each marketplace folder of the user's and, for each pin
+the launch loads, a copy of the checkout's files that git doesn't ignore,
+without `.git`, as plugin `<name>@rig-pins`.
+
+> Rationale: Codex 0.172.0 skips a plugin whose version folder or manifest is a
+> link, and skips every hook of a plugin whose folder holds any link, so a pin
+> can't be linked as it is for Grok Build (checked 2026-11-30). The copy is made
+> anew for each launch, so an edit to the checkout reaches the next launch
+> without pinning again. Codex loads a plugin under a marketplace it has no
+> record of, and `rig-pins` keeps a pin's hook trust and plugin data apart from
+> the released copy's, as `--plugin-dir` does in Claude Code. Codex turns a
+> plugin's `commands/` into skills when it installs one, not when it loads one,
+> so a pin's commands don't reach Codex.
+
+#### `CODEX-03`
+When a launch starts Codex, the system shall pass it a `-c plugins={…}` override
+that enables each plugin Codex has installed from a marketplace whose name is
+one of the launch's plugins, turns off each other one, and enables each pin the
+launch loads in place of its installed copies, leaving the user's `config.toml`
+unchanged. The system shall name each remote plugin Codex reports installed,
+which the override doesn't reach, as left to Codex.
+
+> Rationale: rig matches a rig's plugins to Codex's installs by name, as it does
+> for Grok Build, since a plugin can be installed from a different marketplace
+> in each tool. Codex splits a dotted `-c` key on every `.`, quotes or no, so
+> `-c plugins."x@m".enabled=false` is silently ignored; an inline table is the
+> form it reads. Codex's remote plugins (`openai-curated-remote`, installed by
+> default with the account) take no override, either way, and give the
+> session no skills of their own (checked against Codex 0.172.0, 2026-11-30).
+
+#### `CODEX-04`
+If `codex plugin list --json` in the launch's Codex home, given the launch's
+override, doesn't report each plugin the override names enabled or off as the
+launch asked, then the system shall stop the launch before Codex starts, naming each
+plugin it reports otherwise; where that listing fails or can't be read, it
+shall stop the launch, saying so.
+
+> Rationale: should Codex rename the setting, the override would be ignored
+> without a word, and the session would run with the wrong plugins.
+
+#### `CODEX-05`
+If one of a launch's plugins is neither installed in Codex nor a pin the launch
+loads, then the system shall name it before Codex starts, as `codex plugin add`
+would take it to install it.
+
+#### `CODEX-06`
+When Codex exits, the system shall carry each entry the session created or
+replaced in the launch's Codex home, its `plugins` folder, or its `cache` folder
+back to the user's, keeping the user's own where both hold a folder by the same
+name and naming it, then remove the launch's Codex home and exit with Codex's
+exit status.
+
+#### `CODEX-07`
+When a launch starts Codex, the system shall pass `--sandbox` to it as Codex's
+own option, with its value.
+
+#### `CODEX-08`
+While a launch starts Codex, the system shall leave Claude Code's settings
+files unchanged and set no Claude Code environment variable.
+
+#### `CODEX-09`
+While a launch waits on `codex plugin list --json` for more than two seconds,
+the system shall say it's waiting on that listing; where the listing hasn't
+finished after five minutes, it fails as CODEX-04 says.
+
+> Rationale: the listing fetches the remote plugins that come with the user's
+> account. On Codex 0.172.0 one call took 85 seconds where repeat calls took
+> under one (2026-12-01); a 60-second limit stopped that launch after showing
+> nothing past `tool: Codex`, so it looked hung.
+
 ### `SHELL`
 Shell integration
 
@@ -654,11 +833,14 @@ PATH that runs the installed version.
 
 #### `SHELL-02`
 When a session starts and the `rig` command on PATH runs a version other than
-the one installed, the system shall tell the user to run `/rig:install-rig`.
+the one installed, the system shall tell the user to run `/rig:install-rig`; a
+`rig` that runs a checkout outside the plugin cache counts as current.
+
+> Rationale: `just trial-on` points `rig` at a checkout on purpose, to try it.
 
 #### `SHELL-03`
-The system shall accept `rig rig <command>` as `rig <command>`, and `rig plugin
-pin|unpin` as `rig pin|unpin`, so `rig` can stand in for `claude`.
+The system shall accept `rig plugin pin|unpin`, and so `claude plugin
+pin|unpin`, as `rig pin|unpin`.
 
 #### ~~`SHELL-04`~~
 ~~Where no other shell function defines `claude`, the install shall make `claude`~~
@@ -670,7 +852,7 @@ _Retired 2026-11-24: moved to [TOOL-05](#tool-05). The ID is not reused._
 When the user runs `rig` with no arguments and someone is at a terminal, the
 system shall launch as `rig --select` does, opening first-run setup first when
 no rigs are defined; with no one at a terminal, it shall print its usage without
-launching Claude Code.
+launching a tool.
 
 #### ~~`SHELL-06`~~
 ~~When the user runs `rig claude`, the system shall treat the arguments that~~
@@ -678,16 +860,30 @@ launching Claude Code.
 
 _Retired 2026-11-24: moved to [TOOL-02](#tool-02). The ID is not reused._
 
+#### `SHELL-07`
+When the user runs `rig --help`, `rig -h`, or `rig help`, the system shall print
+its usage; when the user runs `rig --version`, it shall print its version,
+marked as a development build with its commit when it runs from a git
+checkout.
+
+#### `SHELL-08`
+When the user runs `/rig:install-rig`, the system shall install rig's zsh
+completion, add to `~/.zshrc` only the lines that load it and rig's shell
+functions that aren't there already, and warn when the folder that holds `rig`
+isn't on PATH; if `uv` isn't on PATH, then it shall refuse the install, naming
+`uv`.
+
 ### `TAB`
 Tab completion
 
 #### `TAB-01`
 When the user completes the first argument of `rig`, the system shall offer
-rig's commands together with Claude Code's subcommands.
+rig's commands and the tools it launches that are on PATH; after `claude`, or
+as `claude`'s first argument, it shall offer Claude Code's subcommands too.
 
 #### `TAB-02`
 Where `claude` runs rig, the system shall complete `claude` as it completes
-`rig`, also offering `rig` as the first argument.
+`rig claude`.
 
 #### `TAB-03`
 When the user completes an argument of `rig use` that follows only rig names,
@@ -719,7 +915,8 @@ Doctor
 
 #### `DOCTOR-01`
 When the user runs `rig doctor`, the system shall check that the `rig` command
-a new zsh finds on PATH runs the installed version.
+a new zsh finds on PATH runs the installed version, or a checkout outside the
+plugin cache, as SHELL-02 counts it.
 
 #### `DOCTOR-02`
 When the user runs `rig doctor`, the system shall check that `claude` runs rig

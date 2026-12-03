@@ -1,6 +1,6 @@
-"""Walk through rig against a throwaway HOME and a stand-in claude that prints what it was given.
+"""Walk through rig against a throwaway HOME and a stand-in claude and codex that print what they were given.
 
-Nothing here reads or writes your real ~/.rig or ~/.claude, and no Claude Code session starts.
+Nothing here reads or writes your real ~/.rig, ~/.claude, or ~/.codex, and no session starts.
 """
 
 from __future__ import annotations
@@ -39,6 +39,35 @@ STAND_IN = textwrap.dedent('''\
     print("  claude got:", *shown, sep="\\n    ")
     ''')
 
+CODEX_STAND_IN = textwrap.dedent('''\
+    #!{python}
+    import json, os, sys, tomllib
+    from pathlib import Path
+    args = sys.argv[1:]
+    if args == ["--help"]:
+        print("Commands:\\n  exec              Run Codex non-interactively\\n  plugin            Manage Codex plugins")
+        print("Options:\\n  -c, --config <key=value>\\n  -m, --model <MODEL>")
+        sys.exit(0)
+    installed = [{{"pluginId": p, "name": p.split("@")[0], "installed": True, "enabled": True}}
+                 for p in ("anchor@acme", "beacon@acme", "frontend-design@acme", "imagegen@openai")]
+    states = {{}}
+    for flag, value in zip(args, args[1:]):
+        if flag == "-c" and value.startswith("plugins="):
+            states = {{k: v["enabled"] for k, v in tomllib.loads("p=" + value[8:])["p"].items()}}
+    if args[:3] == ["plugin", "list", "--json"]:
+        print(json.dumps({{"installed": [{{**p, "enabled": states.get(p["pluginId"], True)}} for p in installed],
+                          "available": [{{"pluginId": "tack@acme", "name": "tack"}}]}}))
+        sys.exit(0)
+    home = Path(os.environ["CODEX_HOME"])
+    pins = home / "plugins" / "cache" / "rig-pins"
+    shown = ["CODEX_HOME " + str(home).replace(os.environ["HOME"], "~"),
+             "enabled: " + ", ".join(k for k, v in states.items() if v),
+             "off: " + ", ".join(k for k, v in states.items() if not v)]
+    shown += [f"pin copied to plugins/cache/rig-pins/{{p.relative_to(pins)}}" for p in sorted(pins.glob("*/*"))]
+    rest = args[2:]
+    print("  codex got:", *shown, *(["args: " + " ".join(rest)] if rest else []), sep="\\n    ")
+    ''')
+
 RIGS = """\
 rigs:
   base:
@@ -57,6 +86,9 @@ def main() -> None:
         claude = bin_dir / "claude"
         claude.write_text(STAND_IN.format(python=sys.executable))
         claude.chmod(0o755)
+        codex = bin_dir / "codex"
+        codex.write_text(CODEX_STAND_IN.format(python=sys.executable))
+        codex.chmod(0o755)
         plugins = home / ".claude" / "plugins"
         plugins.mkdir(parents=True)
         ids = ["anchor@acme", "beacon@acme", "frontend-design@acme", "tack@acme"]
@@ -69,9 +101,10 @@ def main() -> None:
         (checkout / ".claude-plugin" / "plugin.json").write_text('{"name": "anchor"}')
         env = {**os.environ, "HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
 
-        def step(title: str, *args: str) -> None:
-            print(f"\n$ rig {' '.join(args)}    # {title}", flush=True)
-            subprocess.run([sys.executable, str(RIG), *args], env=env, cwd=home, stdin=subprocess.DEVNULL,
+        def step(title: str, *args: str, cwd: Path = home) -> None:
+            where = "" if cwd == home else f"(in ~/{cwd.relative_to(home)}) "
+            print(f"\n{where}$ rig {' '.join(args)}    # {title}", flush=True)
+            subprocess.run([sys.executable, str(RIG), *args], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                            stderr=subprocess.STDOUT)
 
         print("A throwaway HOME with four installed plugins and three rigs. The stand-in claude prints its arguments.")
@@ -84,6 +117,10 @@ def main() -> None:
         step("the rig includes anchor, so the checkout stands in for the installed copy", "-p", "hi")
         step("--sandbox turns the sandbox on for one launch", "use", "web", "--sandbox", "-p", "hi")
         step("Claude Code's own subcommands go through untouched", "plugin", "list")
+        work = home / "work"
+        work.mkdir()
+        step("Codex gets the same rigs and pins, matched to its installs by name", "codex", "use", "web,ops", "hi",
+             cwd=work)
 
 
 if __name__ == "__main__":

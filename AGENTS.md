@@ -1,6 +1,6 @@
 # rig
 
-A Claude Code plugin and CLI that launches Claude Code, or Grok Build, with a
+A Claude Code plugin and CLI that launches Claude Code, Grok Build, or Codex with a
 named set of plugins (a rig), the local plugin checkouts you've pinned, and the
 sandbox when a launch or a rig asks for it. What it does for a *user* lives on
 the docs site (https://chris-peterson.github.io/rig); this file is for working
