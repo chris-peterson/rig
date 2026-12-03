@@ -58,10 +58,16 @@ test:
 check:
     {{shipyard}} validate
 
-# project source into the generated artifacts (plugin.json, describe, docs)
+# project source into the generated artifacts (plugin.json, describe, docs, and theme.yml's copies)
 [group('generated files')]
 generate:
     {{shipyard}} generate
+    @just theme
+
+# write theme.yml's colors into the /rig pane (hooks/switch/theme.ts) and the docs palette (docs/colors.md)
+[group('generated files')]
+theme:
+    @uv run --quiet --with pyyaml python dev/theme.py
 
 # regenerate the artifacts and list what the projection job would commit
 [group('generated files')]

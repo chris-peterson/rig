@@ -634,10 +634,13 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
         fail(f"{NONE} launches one tool with no plugins; name it: {name_the_tool(TOOLS, f' use {NONE}')}")
     selected, arguments, chose = claude_args(selected, args, select_flag or choosing(), reasons)
     remember_tool()
-    if AGENT == GROK:
-        raise SystemExit(run_grok(arguments, chose["enabled"], chose["loaded"]))
-    if AGENT == CODEX:
-        raise SystemExit(run_codex(arguments, chose["ids"], chose["loaded"]))
+    if AGENT in (GROK, CODEX):
+        cwd = Path.cwd()
+        notice = {TOOL_ENV: AGENT, LAUNCHED_ENV: label(selected, *picked(chose)),
+                  LIVE_ENV: " ".join(pin["plugin"] for pin in chose["loaded"] if pinned_here(pin, cwd))}
+        if AGENT == GROK:
+            raise SystemExit(run_grok(arguments, chose["enabled"], chose["loaded"], notice))
+        raise SystemExit(run_codex(arguments, chose["ids"], chose["loaded"], notice))
     if not interactive(args):
         os.environ.update(chose.get("env", {}))
         exec_claude(arguments)
@@ -646,9 +649,10 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
     try:
         while True:
             launch_env, live = chose.pop("env", {}), chose.pop("live", [])
-            status = run_claude(arguments, {SWITCH_ENV: str(request), CURRENT_RIG_ENV: " ".join(selected) or BASE,
+            status = run_claude(arguments, {TOOL_ENV: CLAUDE, SWITCH_ENV: str(request), CURRENT_RIG_ENV: " ".join(selected) or BASE,
                                             PICKS_ENV: json.dumps(chose), SWITCHED_ENV: switched,
-                                            LIVE_ENV: " ".join(live) if switched else "", **launch_env})
+                                            LAUNCHED_ENV: "" if switched else label(selected, *picked(chose)),
+                                            LIVE_ENV: " ".join(live), **launch_env})
             switch = take_switch(request)
             if switch is None:
                 raise SystemExit(status)
@@ -842,7 +846,9 @@ SWITCH_ENV = "RIG_SWITCH_FILE"
 CURRENT_RIG_ENV = "RIG_CURRENT"
 PICKS_ENV = "RIG_PICKS"  # what a launch picked beyond its rigs, as JSON: plugins added and taken out, each pin's load
 SWITCHED_ENV = "RIG_SWITCHED"  # SWITCH-02: on a switch's relaunch, what it switched to, for the mod's toast; else empty
-LIVE_ENV = "RIG_LIVE"  # SWITCH-02, PIN-07: on a switch's relaunch, the pins loading whose checkouts it runs in or above
+TOOL_ENV = "RIG_TOOL"  # LAUNCH-18: the tool a launch started, so the SessionStart hook leaves Claude Code to the mod
+LAUNCHED_ENV = "RIG_LAUNCHED"  # LAUNCH-18: on a launch that is no switch, what it launched, for the toast
+LIVE_ENV = "RIG_LIVE"  # LAUNCH-18, SWITCH-02, PIN-07: the pins loading whose checkouts the session runs in or above
 
 
 def switch_file() -> Path:
@@ -1009,7 +1015,7 @@ def tool_slot():
             slot += 1
 
 
-def run_grok(args: list[str], names: list[str], loaded: list[dict]) -> int:
+def run_grok(args: list[str], names: list[str], loaded: list[dict], notice: dict[str, str]) -> int:
     """GROK-01..05, GROK-09: run Grok Build with a grok home of its own, holding the launch's plugins and pins, carry
     what the session wrote back to the user's grok home, and return grok's exit status."""
     import shutil
@@ -1026,7 +1032,7 @@ def run_grok(args: list[str], names: list[str], loaded: list[dict]) -> int:
         if missed:
             print(f"not loaded by grok, which doesn't find {'it' if len(missed) == 1 else 'them'}: "
                   f"{', '.join(missed)}", file=sys.stderr)
-        return run_claude(args, {"GROK_HOME": str(home)})
+        return run_claude(args, {"GROK_HOME": str(home), **notice})
     finally:
         try:
             carry_back(home, user, original, written)
@@ -1114,7 +1120,21 @@ def build_codex_home(home: Path, user: Path, loaded: list[dict]) -> None:
     cache.mkdir()
     link_entries(user / "plugins" / "cache", cache, {CODEX_PINS})
     for pin in loaded:
-        copy_checkout(Path(pin["path"]), cache / CODEX_PINS / pin["plugin"] / "local")
+        copy = cache / CODEX_PINS / pin["plugin"] / "local"
+        copy_checkout(Path(pin["path"]), copy)
+        drop_modules(copy / "hooks" / "hooks.json")
+
+
+def drop_modules(hooks_file: Path) -> None:
+    """CODEX-02: take Claude Code's mods (`modules`) out of a pin copy's hooks file, since Codex refuses the whole file,
+    and so every hook in it, over a field it doesn't know (Codex 0.172.0)."""
+    try:
+        hooks = json.loads(hooks_file.read_text())
+    except (OSError, ValueError):
+        return
+    if isinstance(hooks, dict) and "modules" in hooks:
+        del hooks["modules"]
+        hooks_file.write_text(json.dumps(hooks, indent=2) + "\n")
 
 
 def codex_states(installed: list[dict], names: set[str], pinned: set[str]) -> dict[str, bool]:
@@ -1140,7 +1160,7 @@ def codex_disagrees(env: dict[str, str], override: list[str], states: dict[str, 
             if plugin_id in reported and reported[plugin_id] != on]
 
 
-def run_codex(args: list[str], ids: list[str], loaded: list[dict]) -> int:
+def run_codex(args: list[str], ids: list[str], loaded: list[dict], notice: dict[str, str]) -> int:
     """CODEX-01..06: run Codex with a Codex home of its own holding the launch's pins, and an override that enables
     the launch's plugins and no others; carry what the session wrote back to the user's Codex home, and return
     Codex's exit status."""
@@ -1170,7 +1190,7 @@ def run_codex(args: list[str], ids: list[str], loaded: list[dict]) -> int:
         if disagree:
             fail(f"Codex didn't take the plugin settings rig passed as `-c plugins={{…}}`, reporting "
                  f"{', '.join(disagree)}; launch stopped. Codex may have renamed the setting.")
-        return run_claude([*override, *args], env)
+        return run_claude([*override, *args], {**env, **notice})
     finally:
         try:
             carry_entries(home, user, {"plugins"})
@@ -1673,10 +1693,20 @@ def cmd_unpin(args: list[str]) -> int:
     return 0
 
 
-# revdiff's Dracula colors (`revdiff --theme=dracula --dump-theme`), copied so rig needs nothing from revdiff.
-DRACULA = {"background": "#282a36", "foreground": "#f8f8f2", "accent": "#bd93f9", "muted": "#6272a4",
-           "add": "#50fa7b", "remove": "#ff5555", "modify": "#ffb86c", "annotation": "#f1fa8c", "fixed": "#8be9fd"}
-MUTED, FIXED, NOTE, WARN = DRACULA["muted"], DRACULA["fixed"], DRACULA["annotation"], DRACULA["modify"]
+def load_theme() -> dict[str, dict[str, str]]:
+    """rig's colors, by name, from theme.yml: revdiff's Dracula (`colors`) and each tool's brand color (`tools`).
+    The hook commands run under plain python3, which may lack pyyaml, and draw nothing, so there it's empty."""
+    try:
+        import yaml
+    except ImportError:
+        return {"colors": {}, "tools": {}}
+    theme = yaml.safe_load((PKG_ROOT / "theme.yml").read_text())
+    return {group: {name: color["hex"] for name, color in theme[group].items()} for group in ("colors", "tools")}
+
+
+THEME = load_theme()
+DRACULA, TOOL_COLORS = THEME["colors"], THEME["tools"]  # TOOL-09: TOOL_COLORS outlines the picker in the tool's color
+MUTED, FIXED, NOTE, WARN = (DRACULA.get(name) for name in ("muted", "fixed", "annotation", "modify"))
 
 
 def use_theme(app) -> None:
@@ -2196,6 +2226,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             if event.tab is not None and event.tab.id:
                 self.tool = event.tab.id.removeprefix("tool-")
             self.query_one("#sandbox").display = self.tool == CLAUDE
+            self.screen_stack[0].styles.border = ("round", TOOL_COLORS[self.tool])
 
         def action_next_tool(self) -> None:
             if not isinstance(self.screen, (PinDialog, FolderBrowser, LiveWarning)):
@@ -2203,6 +2234,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
         def show(self) -> None:
             self.query_one("#sandbox").display = self.tool == CLAUDE
+            self.screen_stack[0].styles.border = ("round", TOOL_COLORS[self.tool])
             self.query_one("#summary", Static).update(summary(self.current))
             self.query_one("#scroll").border_title = legend([self.state(c) for c in range(len(names))], bool(self.live()))
             picker = self.query_one(Picker)
@@ -3445,6 +3477,20 @@ def cmd_install_cli(args: list[str]) -> int:
     return 0
 
 
+def cmd_launched(args: list[str]) -> int:
+    """LAUNCH-18: in Grok Build and Codex, where the /rig mod doesn't run, what the launch loaded and each live
+    checkout it loads, as the SessionStart hook's systemMessage. A Claude Code launch leaves it to the mod's toasts."""
+    launched = os.environ.get(LAUNCHED_ENV)
+    if not launched or os.environ.get(TOOL_ENV) in (None, "", CLAUDE):
+        return 0
+    live = (os.environ.get(LIVE_ENV) or "").split()
+    print(json.dumps({"systemMessage": "\n".join([
+        f"rig: launched {launched}",
+        *(f"❗ {plugin}: loading the checkout you're in or above, so the session runs on the files it edits"
+          for plugin in live)])}))
+    return 0
+
+
 def wrapper_target() -> Path | None:
     """The absolute script path the installed wrapper execs, or None without a wrapper."""
     if not WRAPPER.is_file():
@@ -3829,9 +3875,10 @@ COMMANDS = {
     "completions": cmd_completions,
     "complete": cmd_complete,
     "freshness": cmd_freshness,
+    "launched": cmd_launched,
     "switch": cmd_switch,
 }
-UNCOMPLETED_COMMANDS = {"completions", "complete", "freshness", "switch"}
+UNCOMPLETED_COMMANDS = {"completions", "complete", "freshness", "launched", "switch"}
 CLAUDE_SUBCOMMANDS_TAKEN = {"plugin": ("pin", "unpin"), "plugins": ("pin", "unpin")}
 
 

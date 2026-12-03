@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- A session rig launches now says what it loaded, and warns about each pin
+  loading the checkout you're in or above: in Claude Code with a toast, as a
+  `/rig` switch's relaunch does, and in Grok Build and Codex with a message from
+  rig's startup hook. Codex shows it with the first reply.
+- The picker's outline takes the color of the tool it launches: Claude's clay,
+  Grok's white, or OpenAI's green for Codex, changing as you move between the
+  tool tabs.
+- The docs site has a [Colors](https://chris-peterson.github.io/rig/#/colors)
+  page showing rig's palette and each tool's color, generated from
+  `theme.yml`, which now holds every color rig draws.
+- Codex now runs a pinned plugin's hooks. It refused the plugin's whole hooks
+  file over the Claude Code mods listed there, so a pin with a mod, rig itself
+  included, ran no hooks in Codex.
 - **`rig` no longer assumes Claude Code.** `claude`, `grok`, and
   `codex` (or `rig claude`, `rig grok`, `rig codex`) name their tool and launch
   it without asking. `rig` on its own finds the tools on your PATH: with one,

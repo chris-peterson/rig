@@ -3,6 +3,9 @@ hooks:
   - event: SessionStart
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/cli-freshness.sh"'
     description: Tells you to run /rig:install-rig when the rig command on PATH runs an outdated install.
+  - event: SessionStart
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/launched.sh"'
+    description: In Grok Build and Codex, says what rig launched; Claude Code gets the /rig mod's toast instead.
 modules:
   - path: ./switch.ts
     description: /rig opens the --select picker inside the session, then relaunches the conversation with what you pick.

@@ -4,14 +4,15 @@
 import type { Elements, RenderElement } from 'claude-code'
 
 import * as Model from './model'
+import { THEME } from './theme'
 
-/** Dracula, as rig's Textual apps draw it. */
+/** Dracula from theme.yml, as rig's Textual apps draw it. */
 export const COLORS = {
-  accent: '#bd93f9',
-  add: '#50fa7b',
-  remove: '#ff5555',
-  note: '#f1fa8c',
-  warn: '#ffb86c',
+  accent: THEME.colors.accent,
+  add: THEME.colors.add,
+  remove: THEME.colors.remove,
+  note: THEME.colors.annotation,
+  warn: THEME.colors.modify,
 } as const
 
 export const KEYS = {

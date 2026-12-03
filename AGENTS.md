@@ -11,6 +11,28 @@ rig is spec-driven. `SPEC.md` is the requirement source of record and
 (`/sextant:spec-req`, `/sextant:spec-status`). A change to behavior updates the
 requirement and the ledger in the same commit.
 
+## Tools
+
+rig supports several AI tools, each with a one-word slug that the code, the
+spec, and these notes use to name it:
+
+| Slug | Tool |
+|------|------|
+| `claude` | Claude Code |
+| `grok` | Grok Build |
+| `codex` | Codex |
+
+Any change to what a launched session gets (a hook, a skill, a command, a
+message shown in the session) has to account for each tool. `claude` comes
+first: it's the tool in daily use, so build the best version there with what it
+offers (mods, toasts, panes), and don't hold it back to what the others can do.
+Then give `grok` and `codex` the nearest thing their own surfaces support, even
+if it's plainer, such as a hook's `systemMessage` or a line rig prints before
+the launch. Where one of them can't have the behavior at all, the requirement
+says it's `claude`'s alone. A `grok` or `codex` surface is tried live before
+anything relies on it, since their hooks don't behave like `claude`'s;
+STATUS.md's GROK and CODEX rows record what has been checked.
+
 ## Commands
 
 ```bash
@@ -41,14 +63,17 @@ hooks/hooks.yml          hook source; cli-freshness.sh reports a stale `rig` on 
 tests/                   unittest suite; a test covering a requirement names its ID
 dev/demo.py              what `just demo` runs
 dev/screenshots.py       what `just screenshots` runs: the docs' SVGs of the picker and editor
+theme.yml                rig's colors: scripts/rig reads it; `just theme` writes the pane's and the docs' copies
+dev/theme.py             what `just theme` runs: hooks/switch/theme.ts and docs/colors.md from theme.yml
 SPEC.md / STATUS.md      rig's requirements and their coverage
 docs/                    docsify site; the tracked pages, resources, and sidebar are source
 ```
 
 `.claude-plugin/plugin.json`, `hooks/hooks.json`, `plugin.yml`'s
 `suite.describe` block, and most of `docs/` are **generated** by shipyard from
-the sources above. Never hand-edit a
-generated file; edit its source and run `just generate`.
+the sources above, and `hooks/switch/theme.ts` and `docs/colors.md` by
+`just theme` from `theme.yml`. Never hand-edit a generated file; edit its
+source and run `just generate`, which runs both.
 
 Releases are dispatched, not tagged by hand: run the **Release** workflow with a
 bump level, and shipyard derives the version from `plugin.yml`, retitles

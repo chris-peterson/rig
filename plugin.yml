@@ -35,7 +35,8 @@ suite:
   describe:
     hooks:
       cli-freshness: SessionStart — Tells you to run /rig:install-rig when the rig command on PATH runs an outdated install.
-      hooks: 'Hook wiring: SessionStart→cli-freshness; modules→switch.'
+      hooks: 'Hook wiring: SessionStart→cli-freshness, launched; modules→switch.'
+      launched: SessionStart — In Grok Build and Codex, says what rig launched; Claude Code gets the /rig mod's toast instead.
       switch: module — /rig opens the --select picker inside the session, then relaunches the conversation with what you pick.
     commands:
       install-rig: Put the rig command on PATH with tab completion and make claude (and grok and codex, when they're on PATH) run rig, or refresh them after a plugin update

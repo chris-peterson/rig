@@ -4,5 +4,6 @@
 - [Pins](/pins)
 - [Supported tools](/tools)
 - [Reference](/reference)
+- [Colors](/colors)
 - Specification
   - [SPEC](/spec)

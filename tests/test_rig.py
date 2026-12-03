@@ -65,6 +65,8 @@ FAKE_CLAUDE = textwrap.dedent('''\
         f.write(json.dumps(os.environ.get("RIG_PICKS")) + "\\n")
     with open(os.environ["RIG_TEST_ARGV"] + ".switched", "a") as f:
         f.write(json.dumps(os.environ.get("RIG_SWITCHED")) + "\\n")
+    with open(os.environ["RIG_TEST_ARGV"] + ".launched", "a") as f:
+        f.write(json.dumps(os.environ.get("RIG_LAUNCHED")) + "\\n")
     with open(os.environ["RIG_TEST_ARGV"] + ".live", "a") as f:
         f.write(json.dumps(os.environ.get("RIG_LIVE")) + "\\n")
     sys.exit(int(os.environ.get("RIG_TEST_EXIT", "0")))
@@ -646,6 +648,8 @@ class Switch(RigCase):
         self.assertEqual((second, second_args), ({"a@m", "b@m", "c@n"}, ["--resume", "abc"]))
         switched = [json.loads(line) for line in Path(f"{self.argv_log}.switched").read_text().splitlines()]
         self.assertEqual(switched, ["", "base + web"])
+        launched = [json.loads(line) for line in Path(f"{self.argv_log}.launched").read_text().splitlines()]
+        self.assertEqual(launched, ["base", ""])
         self.assertIn("sandbox", json.loads(self.claude_calls()[1][1]))
         self.assertEqual(list((self.home / ".rig" / "switch").iterdir()), [])
 
@@ -876,6 +880,18 @@ class Shell(RigCase):
     def test_tool_02_rig_claude_passes_subcommands_through(self):
         self.rig("claude", "plugin", "list")
         self.assertEqual(self.claude_calls(), [["plugin", "list"]])
+
+    def test_launch_18_hook_says_what_grok_or_codex_launched(self):
+        live = "❗ b: loading the checkout you're in or above, so the session runs on the files it edits"
+        for tool in ("grok", "codex"):
+            result = self.rig("launched", env={"RIG_TOOL": tool, "RIG_LAUNCHED": "base + web", "RIG_LIVE": "b"})
+            self.assertEqual(json.loads(result.stdout), {"systemMessage": f"rig: launched base + web\n{live}"})
+
+    def test_launch_18_hook_leaves_claude_code_to_the_mod(self):
+        for env in ({"RIG_TOOL": "claude", "RIG_LAUNCHED": "base"}, {"RIG_TOOL": "grok", "RIG_LAUNCHED": ""},
+                    {"RIG_LAUNCHED": "base"}):
+            result = self.rig("launched", env=env)
+            self.assertEqual((result.returncode, result.stdout), (0, ""), env)
 
     def test_shell_02_silent_without_wrapper(self):
         result = self.rig("freshness")
@@ -1281,10 +1297,10 @@ class Pins(RigCase):
         return read("auto-mode"), read("live")
 
     def test_claude_03_a_relaunch_that_skips_the_checkout_leaves_auto_mode_server(self):
-        self.assertEqual(self.relaunched_from_the_checkout(False), (["0", None], ["", ""]))
+        self.assertEqual(self.relaunched_from_the_checkout(False), (["0", None], ["b", ""]))
 
     def test_switch_02_a_relaunch_loading_a_live_checkout_names_it_for_the_warning(self):
-        self.assertEqual(self.relaunched_from_the_checkout(True), (["0", "0"], ["", "b"]))
+        self.assertEqual(self.relaunched_from_the_checkout(True), (["0", "0"], ["b", "b"]))
 
     def test_claude_03_folder_holding_pin_turns_auto_mode_server_off(self):
         self.rig("pin", str(self.ckout))
@@ -2471,18 +2487,23 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         return [str(tab.label) for tab in app.query(Tab)]
 
     async def test_tool_09_a_tab_for_each_tool_t_and_a_click_choose(self):
+        from textual.color import Color
+        outline = lambda: app.screen.styles.border_top
         app, running = self.running(tools=["claude", "grok", "codex"], tool="grok", detected=True)
         async with running as pilot:
             await pilot.pause()
             self.assertEqual(self.tabs(app), ["Claude Code", "Grok Build", "Codex"])
             self.assertEqual(app.query_one("#tools").active, "tool-grok")
             self.assertFalse(app.query_one("#sandbox").display)
+            self.assertEqual(outline(), ("round", Color.parse("#ffffff")))
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(app.tool, "codex")
+            self.assertEqual(outline(), ("round", Color.parse("#10a37f")))
             await pilot.press("t")
             await pilot.pause()
             self.assertEqual(app.tool, "claude")
+            self.assertEqual(outline(), ("round", Color.parse("#d97757")))
             self.assertTrue(app.query_one("#sandbox").display)
             await pilot.click("#tool-codex")
             await pilot.pause()
@@ -2904,6 +2925,23 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(app.return_value)
 
 
+class Theme(unittest.TestCase):
+    """theme.yml is the one source of rig's colors: the CLI reads it, and the pane and the docs are generated from it."""
+
+    def test_tool_09_the_cli_draws_theme_yml(self):
+        import yaml
+        theme = yaml.safe_load((RIG.parent.parent / "theme.yml").read_text())
+        rig = load_rig()
+        self.assertEqual(rig.DRACULA, {name: c["hex"] for name, c in theme["colors"].items()})
+        self.assertEqual(rig.TOOL_COLORS, {name: c["hex"] for name, c in theme["tools"].items()})
+        self.assertEqual(set(rig.TOOL_COLORS), set(rig.AGENT_NAMES))
+
+    def test_tool_09_the_pane_and_the_docs_match_theme_yml(self):
+        result = subprocess.run([sys.executable, str(RIG.parent.parent / "dev" / "theme.py"), "--check"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class CompletionParity(unittest.TestCase):
     """Every command the dispatcher accepts is offered by the zsh completion, and nothing else is."""
 
@@ -3086,7 +3124,7 @@ FAKE_GROK = textwrap.dedent('''\
                                       if n != hidden]}}))
         sys.exit(0)
     home = os.environ.get("GROK_HOME")
-    seen = {{"argv": sys.argv[1:], "home": home}}
+    seen = {{"argv": sys.argv[1:], "home": home, "notice": [os.environ.get(k) for k in ("RIG_TOOL", "RIG_LAUNCHED", "RIG_LIVE")]}}
     if home:
         home = Path(home)
         seen["config"] = (home / "config.toml").read_text()
@@ -3157,6 +3195,10 @@ class Grok(RigCase):
     def test_tool_02_launches_the_default_rigs_with_no_arguments(self):
         self.rig("grok")
         self.assertIn('enabled = ["a", "b"]', self.launched()["config"])
+
+    def test_launch_18_grok_gets_what_the_launch_loaded_for_the_hook(self):
+        self.rig("grok", "use", "web", "-p", "hi")
+        self.assertEqual(self.launched()["notice"], ["grok", "base + web", ""])
 
     def test_grok_01_the_launch_has_a_grok_home_of_its_own(self):
         self.rig("grok", "-p", "hi")
@@ -3325,7 +3367,7 @@ FAKE_CODEX = textwrap.dedent('''\
         print(json.dumps(listing))
         sys.exit(0)
     seen = {{"argv": args, "home": os.environ.get("CODEX_HOME"), "sqlite": os.environ.get("CODEX_SQLITE_HOME"),
-             "claude_env": sorted(k for k in os.environ if k.startswith("CLAUDE"))}}
+             "claude_env": sorted(k for k in os.environ if k.startswith("CLAUDE")), "notice": [os.environ.get(k) for k in ("RIG_TOOL", "RIG_LAUNCHED", "RIG_LIVE")]}}
     if seen["home"]:
         plugins, cache = home / "plugins", home / "plugins" / "cache"
         pins = cache / "rig-pins"
@@ -3334,6 +3376,8 @@ FAKE_CODEX = textwrap.dedent('''\
         seen["cache"] = {{e.name: e.is_symlink() for e in cache.iterdir()}}
         seen["pins"] = sorted(str(p.relative_to(pins)) for p in pins.rglob("*") if p.is_file()) if pins.is_dir() else []
         seen["pin_links"] = [str(p) for p in pins.rglob("*") if p.is_symlink()] if pins.is_dir() else []
+        seen["pin_hooks"] = {{str(p.relative_to(pins)): json.loads(p.read_text())
+                             for p in pins.rglob("hooks.json")}} if pins.is_dir() else {{}}
         if os.environ.get("RIG_TEST_CODEX_COLLIDES"):
             (cache / "codexm").unlink()
             (cache / "codexm").mkdir()
@@ -3462,6 +3506,23 @@ class Codex(RigCase):
             self.rig("codex", "hi")
         self.rig("codex", "hi")
         self.assertEqual([Path(call["home"]) for call in self.codex_calls()], [root / "1", root / "2", root / "1"])
+
+    def test_launch_18_codex_gets_what_the_launch_loaded_for_the_hook(self):
+        self.rig("codex", "use", "web", "hi")
+        self.assertEqual(self.launched()["notice"], ["codex", "base + web", ""])
+
+    def test_codex_02_a_pin_copy_leaves_claude_code_mods_out_of_its_hooks(self):
+        ckout = self.checkout()
+        (ckout / "hooks").mkdir()
+        hooks = {"SessionStart": [{"hooks": [{"type": "command", "command": "true"}]}]}
+        (ckout / "hooks" / "hooks.json").write_text(json.dumps({"hooks": hooks, "modules": ["./switch.ts"]}))
+        away = self.home / "work"
+        away.mkdir()
+        self.rig("pin", str(ckout))
+        result = self.rig("codex", "hi", cwd=away)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.launched()["pin_hooks"], {"b/local/hooks/hooks.json": {"hooks": hooks}})
+        self.assertIn("modules", json.loads((ckout / "hooks" / "hooks.json").read_text()))
 
     def test_codex_02_a_loaded_pin_is_copied_under_rig_pins(self):
         ckout = self.checkout()

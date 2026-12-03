@@ -293,13 +293,14 @@ export function register(on: On): void {
       argumentHint: '[rig...]',
     })
 
-    // SWITCH-02: a switch's relaunch says so in a toast rather than a turn, so the conversation resumes quietly.
+    // LAUNCH-18, SWITCH-02: a launch, and a switch's relaunch, say what they loaded in a toast rather than a turn.
     const switched = await $.env.get('RIG_SWITCHED')
+    const launched = await $.env.get('RIG_LAUNCHED')
 
-    if (switched && e.isInteractive) {
-      $.ui.toast(`rig: switched to ${switched}`, { timeoutMs: 8000 })
+    if ((switched || launched) && e.isInteractive) {
+      $.ui.toast(switched ? `switched to ${switched}` : `launched ${launched}`, { timeoutMs: 8000 })
 
-      // PIN-07: the pane doesn't warn about a live checkout, so the relaunch that loads one does.
+      // PIN-07: the pane doesn't warn about a live checkout, so the launch or relaunch that loads one does.
       for (const plugin of ((await $.env.get('RIG_LIVE')) ?? '').split(' ').filter(name => name !== '')) {
         $.ui.toast(`❗ ${plugin}: loading the checkout you're in or above, so the session runs on the files it edits`,
           { timeoutMs: 8000 })

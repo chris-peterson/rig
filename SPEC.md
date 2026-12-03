@@ -522,6 +522,21 @@ While the picker or the rig editor shows a message, the system shall take the
 message away on escape, leaving the picker or editor open; with no message on
 show, escape refuses the picker's launch.
 
+#### `LAUNCH-18`
+When a session rig launched starts, other than by a switch's relaunch, the
+system shall name what the session launched, and warn about each pin it loads
+whose checkout the session runs in or above that the session runs on the files
+it edits: in Claude Code with a toast for each, and in Grok Build and Codex
+with a message from rig's `SessionStart` hook.
+
+> Rationale: each tool's screen replaces the summary rig prints before it
+> starts. Grok Build and Codex have no toast a plugin can show, so they get the
+> hook's message: Grok Build shows it once its welcome card gives way to the
+> conversation, and Codex, which runs `SessionStart` hooks with the first turn,
+> shows it above the first reply (checked against Grok Build 1.0.100 and Codex
+> 0.172.0, 2026-12-02). Codex runs rig's hooks only from a pin, as CODEX-02
+> copies it.
+
 ### `SWITCH`
 Switching rigs mid-session, in Claude Code
 
@@ -632,8 +647,9 @@ The picker shall show a tab for each tool the launch offers above the graph,
 the chosen tool's tab selected, choosing a tool on `t`, which moves to the next
 tab and wraps, or a click on its tab; where the launch names its tool or offers
 only one, it shall show that tool's tab alone and read-only, marked `detected`
-when rig found it on PATH. While Claude Code's tab is selected, the picker
-shall show the launch's sandbox state under the graph.
+when rig found it on PATH. The picker's outline shall take the chosen tool's
+brand color, as `theme.yml` names it. While Claude Code's tab is selected, the picker shall show the
+launch's sandbox state under the graph.
 
 #### `TOOL-10`
 If the first argument of a launch as `rig` is a command the `--help` of more
@@ -756,9 +772,12 @@ When a launch starts Codex, the system shall fill the launch's `plugins` folder
 with a link to each entry of the user's other than `cache`, and its `cache`
 folder with a link to each marketplace folder of the user's and, for each pin
 the launch loads, a copy of the checkout's files that git doesn't ignore,
-without `.git`, as plugin `<name>@rig-pins`.
+without `.git`, as plugin `<name>@rig-pins`, with Claude Code's mods
+(`modules`) taken out of the copy's `hooks/hooks.json`.
 
-> Rationale: Codex 0.172.0 skips a plugin whose version folder or manifest is a
+> Rationale: Codex 0.172.0 refuses a hooks file with a field it doesn't know,
+> and with it every hook in the file, so a pin with a mod ran none of its hooks
+> in Codex (checked 2026-12-02). Codex 0.172.0 skips a plugin whose version folder or manifest is a
 > link, and skips every hook of a plugin whose folder holds any link, so a pin
 > can't be linked as it is for Grok Build (checked 2026-11-30). The copy is made
 > anew for each launch, so an edit to the checkout reaches the next launch

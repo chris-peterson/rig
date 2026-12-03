@@ -21,7 +21,7 @@ describe('switch', () => {
     mock.env(on, { RIG_SWITCHED: 'base + ops' })
     await $.session.start(SESSION)
 
-    expect(world.toasts).toEqual(['rig: switched to base + ops'])
+    expect(world.toasts).toEqual(['switched to base + ops'])
   })
 
   test('SWITCH-02, PIN-07: a relaunch loading a live checkout warns about it', async ($, on) => {
@@ -30,14 +30,33 @@ describe('switch', () => {
     mock.env(on, { RIG_SWITCHED: 'base + ops', RIG_LIVE: 'rig' })
     await $.session.start(SESSION)
 
-    expect(world.toasts).toEqual(['rig: switched to base + ops',
+    expect(world.toasts).toEqual(['switched to base + ops',
       '❗ rig: loading the checkout you\'re in or above, so the session runs on the files it edits'])
   })
 
-  test('SWITCH-02: a launch that is no switch shows no toast', async ($, on) => {
+  test('LAUNCH-18: a launch says what it loaded in a toast', async ($, on) => {
     const world = worldOf(on)
 
-    mock.env(on, { RIG_SWITCHED: '' })
+    mock.env(on, { RIG_SWITCHED: '', RIG_LAUNCHED: 'base + web' })
+    await $.session.start(SESSION)
+
+    expect(world.toasts).toEqual(['launched base + web'])
+  })
+
+  test('LAUNCH-18, PIN-07: a launch loading a live checkout warns about it', async ($, on) => {
+    const world = worldOf(on)
+
+    mock.env(on, { RIG_SWITCHED: '', RIG_LAUNCHED: 'base', RIG_LIVE: 'rig' })
+    await $.session.start(SESSION)
+
+    expect(world.toasts).toEqual(['launched base',
+      '❗ rig: loading the checkout you\'re in or above, so the session runs on the files it edits'])
+  })
+
+  test('LAUNCH-18: a session rig didn\'t launch shows no toast', async ($, on) => {
+    const world = worldOf(on)
+
+    mock.env(on, { RIG_SWITCHED: '', RIG_LAUNCHED: '' })
     await $.session.start(SESSION)
 
     expect(world.toasts).toEqual([])

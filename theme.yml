@@ -1,0 +1,45 @@
+# rig's colors: the source of record for everything rig draws. scripts/rig reads it for the picker and
+# the rig editor; `just theme` writes it into the /rig pane (hooks/switch/theme.ts) and the docs'
+# palette (docs/colors.md). Edit here, then run `just theme`.
+
+# revdiff's Dracula theme (`revdiff --theme=dracula --dump-theme`), so rig looks like the review tool.
+colors:
+  background:
+    hex: "#282a36"
+    use: the backdrop of the picker and the editor
+  foreground:
+    hex: "#f8f8f2"
+    use: text
+  accent:
+    hex: "#bd93f9"
+    use: borders, the cursor, the footer, and a ✓ that loads
+  muted:
+    hex: "#6272a4"
+    use: unfocused borders, legends, and whatever doesn't load
+  add:
+    hex: "#50fa7b"
+    use: a plugin a rig turns on, and what a switch brings in
+  remove:
+    hex: "#ff5555"
+    use: errors, and what a switch takes out
+  modify:
+    hex: "#ffb86c"
+    use: warnings, and plugins that install at launch
+  annotation:
+    hex: "#f1fa8c"
+    use: a pin's checkout, and a ◐ that loads in part
+  fixed:
+    hex: "#8be9fd"
+    use: the built-in rigs in the editor
+
+# TOOL-09: each tool's brand color, for the picker's outline while its tab is chosen.
+tools:
+  claude:
+    hex: "#d97757"
+    use: Claude's clay
+  grok:
+    hex: "#ffffff"
+    use: xAI's mark, white on black
+  codex:
+    hex: "#10a37f"
+    use: OpenAI's green, since its mark is as monochrome as xAI's
