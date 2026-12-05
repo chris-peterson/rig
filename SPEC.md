@@ -656,15 +656,14 @@ other shell function defines `codex`, make `codex` run `rig codex`.
 
 #### `TOOL-06`
 When a launch runs as `rig`, the system shall offer each tool it launches that
-is on PATH, in the order Claude Code, Grok Build, Codex, launching the one it
+is on PATH, in the order Claude Code, Codex, Grok Build, launching the one it
 offers without asking where it offers only one; where none is on PATH, it shall
 refuse the launch, naming the three commands it looks for.
 
 #### `TOOL-07`
 When an interactive launch as `rig` offers more than one tool, the system shall
 open the picker so the user chooses the tool, whatever the launch's arguments,
-with the tab of the tool rig launched last selected, else the first tool it
-offers.
+with the tab of the first tool it offers selected.
 
 > Rationale: a launch as `rig` doesn't say which tool it wants, so rig shouldn't
 > assume one; a launch through `claude`, `grok`, or `codex` already did.

@@ -25,7 +25,8 @@ PATH:
   tab alone, marked `detected`.
 - **More than one**: the picker opens, even for a launch with arguments such as
   `rig use web`, with a tab for each tool across the top. `t` moves to the next
-  tab, or click one; the tab you launched with last starts selected.
+  tab, or click one. The first tool found starts selected, in the order Claude
+  Code, Codex, Grok Build.
 - **None**: rig stops, naming the commands it looked for.
 
 ![The picker with a tab for each tool on PATH](resources/picker-tools.svg)

@@ -55,7 +55,7 @@ FLAG, VALUE, OPTIONAL, VALUES = "flag", "<value>", "[value]", "<values...>"  # w
 _CLAUDE_HELP: dict[str, tuple[set[str], dict[str, str]]] = {}
 
 CLAUDE, GROK, CODEX = "claude", "grok", "codex"
-AGENT_NAMES = {CLAUDE: "Claude Code", GROK: "Grok Build", CODEX: "Codex"}  # TOOL-06: in the order rig offers them
+AGENT_NAMES = {CLAUDE: "Claude Code", CODEX: "Codex", GROK: "Grok Build"}  # TOOL-06: in the order rig offers them
 AGENT = CLAUDE  # TOOL-01, TOOL-02: the tool this run launches; `rig claude`, `rig grok`, and `rig codex` name it
 NAMED = False  # TOOL-02: whether the launch named its tool, so rig asks no question about it
 TOOLS: list[str] = []  # TOOL-06, TOOL-09: the tools a launch as `rig` offers, one tab each; the named one otherwise
@@ -128,27 +128,6 @@ def tools_on_path() -> list[str]:
     return [tool for tool in AGENT_NAMES if shutil.which(tool)]
 
 
-def tool_file() -> Path:
-    """TOOL-07: the tool rig launched last."""
-    return rig_home() / "tool"
-
-
-def last_tool() -> str | None:
-    try:
-        tool = tool_file().read_text().strip()
-    except OSError:
-        return None
-    return tool if tool in AGENT_NAMES else None
-
-
-def remember_tool() -> None:
-    try:
-        tool_file().parent.mkdir(parents=True, exist_ok=True)
-        tool_file().write_text(f"{AGENT}\n")
-    except OSError:
-        pass
-
-
 def at_terminal() -> bool:
     return sys.stdin.isatty() and sys.stderr.isatty()
 
@@ -164,7 +143,7 @@ def name_the_tool(tools: list[str], then: str = "") -> str:
 
 def offer_tools(args: list[str]) -> None:
     """TOOL-04, TOOL-06, TOOL-07: settle the tools a launch offers: the one it names, or, as `rig`, each on PATH
-    that takes the launch's options, the one launched last chosen first. Refuses an option no such tool takes."""
+    that takes the launch's options, the first of them chosen. Refuses an option no such tool takes."""
     global AGENT, TOOLS
     if NAMED:
         TOOLS = [AGENT]
@@ -178,8 +157,7 @@ def offer_tools(args: list[str]) -> None:
     if not TOOLS:
         everywhere = [arg for arg in unknown[found[0]] if all(arg in unknown[tool] for tool in found)]
         refuse_unknown(everywhere or list(dict.fromkeys(a for tool in found for a in unknown[tool])), found)
-    last = last_tool()
-    AGENT = last if last in TOOLS else TOOLS[0]
+    AGENT = TOOLS[0]
 
 
 def refuse_settings(args: list[str]) -> None:
@@ -638,7 +616,6 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
     if choosing() and NONE in selected:
         fail(f"{NONE} launches one tool with no plugins; name it: {name_the_tool(TOOLS, f' use {NONE}')}")
     selected, arguments, chose = claude_args(selected, args, select_flag or choosing(), reasons)
-    remember_tool()
     if AGENT == GROK:
         raise SystemExit(launch_grok(selected, arguments, chose, args))
     if AGENT == CODEX:

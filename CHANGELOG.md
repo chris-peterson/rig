@@ -12,6 +12,9 @@
   tool to choose, the tabs hold the focus when the picker opens: left and right
   (or tab and shift+tab) choose the tool, and down, enter, or space move on to
   the rigs.
+- With more than one tool on PATH, `rig` now offers them in the order Claude
+  Code, Codex, Grok Build, and the picker always starts on the first one found
+  rather than the tool you launched last.
 - The docs site has a [Colors](https://chris-peterson.github.io/rig/#/colors)
   page showing rig's palette and each tool's color, generated from
   `theme.yml`, which now holds every color rig draws.

@@ -2557,22 +2557,23 @@ class Picker(unittest.IsolatedAsyncioTestCase):
     async def test_tool_09_a_tab_for_each_tool_t_and_a_click_choose(self):
         from textual.color import Color
         outline = lambda: app.screen.styles.border_top
-        app, running = self.running(tools=["claude", "grok", "codex"], tool="grok", detected=True)
+        app, running = self.running(tools=["claude", "codex", "grok"], tool="grok", detected=True)
         async with running as pilot:
             await pilot.pause()
-            self.assertEqual(self.tabs(app), ["Claude Code", "Grok Build", "Codex"])
+            self.assertEqual(self.tabs(app), ["Claude Code", "Codex", "Grok Build"])
             self.assertEqual(app.query_one("#tools").active, "tool-grok")
             self.assertFalse(app.query_one("#sandbox").display)
             self.assertEqual(outline(), ("round", Color.parse("#ffffff")))
             await pilot.press("t")
             await pilot.pause()
-            self.assertEqual(app.tool, "codex")
-            self.assertEqual(outline(), ("round", Color.parse("#8b93ff")))
-            await pilot.press("t")
-            await pilot.pause()
             self.assertEqual(app.tool, "claude")
             self.assertEqual(outline(), ("round", Color.parse("#d97757")))
             self.assertTrue(app.query_one("#sandbox").display)
+            await pilot.press("t")
+            await pilot.pause()
+            self.assertEqual(app.tool, "codex")
+            self.assertEqual(outline(), ("round", Color.parse("#8b93ff")))
+            self.assertFalse(app.query_one("#sandbox").display)
             await pilot.click("#tool-codex")
             await pilot.pause()
             self.assertEqual(app.tool, "codex")
@@ -2582,13 +2583,13 @@ class Picker(unittest.IsolatedAsyncioTestCase):
 
     async def test_tool_09_the_tabs_hold_the_focus_first_and_down_goes_to_the_graph(self):
         from textual.color import Color
-        app, running = self.running(tools=["claude", "grok", "codex"], tool="claude", detected=True)
+        app, running = self.running(tools=["claude", "codex", "grok"], tool="claude", detected=True)
         tabs = lambda: app.query_one("#tools")
         async with running as pilot:
             await pilot.pause()
             self.assertIs(app.focused, tabs())
-            for key, tool in [("right", "grok"), ("tab", "codex"), ("tab", "claude"), ("shift+tab", "codex"),
-                              ("left", "grok")]:
+            for key, tool in [("right", "codex"), ("tab", "grok"), ("tab", "claude"), ("shift+tab", "grok"),
+                              ("left", "codex")]:
                 await pilot.press(key)
                 await pilot.pause()
                 self.assertEqual(app.tool, tool, key)
@@ -3984,12 +3985,11 @@ class ToolChoice(RigCase):
         result = self.rig("-p", "hi")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.claude_calls()), 1)
-        self.assertEqual((self.home / ".rig" / "tool").read_text(), "claude\n")
 
     def test_tool_06_no_tool_on_path_is_refused(self):
         result = self.rig("-p", "hi", env={"PATH": str(self.home / "empty")})
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("none of the tools rig launches is on PATH: claude, grok, codex", result.stderr)
+        self.assertIn("none of the tools rig launches is on PATH: claude, codex, grok", result.stderr)
 
     def test_tool_02_a_named_tool_launches_without_asking(self):
         result = self.rig("codex", "hi")
@@ -4036,14 +4036,13 @@ class ToolChoice(RigCase):
         self.assertIn("Claude Code", output)
         self.assertEqual(self.claude_calls(), [])
         self.assertEqual(self.codex_calls()[-1][-1], "hi")
-        self.assertEqual((self.home / ".rig" / "tool").read_text(), "codex\n")
 
-    def test_tool_07_the_picker_starts_on_the_tool_launched_last(self):
-        (self.home / ".rig" / "tool").write_text("codex\n")
+    def test_tool_07_the_picker_starts_on_the_first_tool_whatever_launched_last(self):
+        self.rig("codex", "before")
         status, output = self.rig_tty("hi there", keys=["g"])
         self.assertEqual(status, 0, output)
-        self.assertEqual(self.codex_calls()[-1][-1], "hi there")
-        self.assertEqual(self.claude_calls(), [])
+        self.assertEqual(self.claude_calls()[-1][-1], "hi there")
+        self.assertEqual(len(self.codex_calls()), 1)
 
 
 if __name__ == "__main__":
