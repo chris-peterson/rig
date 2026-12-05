@@ -14,6 +14,6 @@ export const THEME = {
   tools: {
     claude: "#d97757",
     grok: "#ffffff",
-    codex: "#10a37f",
+    codex: "#8b93ff",
   },
 } as const

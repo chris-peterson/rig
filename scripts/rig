@@ -2209,7 +2209,11 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             return max(cells(line) for line in self.render().plain.splitlines())
 
         def action_move(self, down: int) -> None:
-            """Up and down run through the plugins, and up from the first into the rig names."""
+            """Up and down run through the plugins, up from the first into the rig names, and up from them to the
+            tool tabs when there's a tool to choose (TOOL-09)."""
+            if down < 0 and self.row == RIGS and len(tools) > 1:
+                self.app.query_one(ToolTabs).focus()
+                return
             self.row = max(RIGS, min(len(layout.rows) - 1, self.row + down))
             self.reveal()
             self.refresh()
@@ -2269,9 +2273,21 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 self.app.activate(layout.rows[self.row])
             self.refresh()
 
+    class ToolTabs(Tabs):
+        """TOOL-09: the tool tabs, which hold the focus first when there's a tool to choose: left and right, tab
+        and shift+tab move across them, and down, enter, or space go down to the graph."""
+
+        BINDINGS = [Binding("tab", "next_tab", show=False), Binding("shift+tab", "previous_tab", show=False),
+                    Binding("down", "choose", "Rigs"), Binding("enter", "choose", show=False),
+                    Binding("space", "choose", show=False)]
+
+        def action_choose(self) -> None:
+            self.app.query_one(Picker).focus()
+
     class Rocket(Widget):
-        """LAUNCH-13: the launch item at the right end of the footer, a 🚀 behind a row of chevrons that
-        light one at a time toward it, a countdown that runs twice as fast under the pointer."""
+        """LAUNCH-13: the launch item at the right end of the footer, naming the tool it launches in that tool's
+        color (TOOL-09), a 🚀 behind a row of chevrons that light one at a time toward it, a countdown that runs
+        twice as fast under the pointer."""
 
         def __init__(self):
             super().__init__(id="launch")
@@ -2297,7 +2313,8 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
         def render(self) -> Text:
             lit = self.lit
-            return Text.assemble((" g ", "bold"), "Go ", (">" * lit, f"bold {DRACULA['background']}"),
+            return Text.assemble((" g ", "bold"), "Go ", (tool_name(self.app.tool), "bold"), " ",
+                                 (">" * lit, f"bold {DRACULA['background']}"),
                                  (">" * (COUNTDOWN_CELLS - lit), MUTED), " 🚀 ")
 
         @property
@@ -2461,6 +2478,17 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         def action_close(self) -> None:
             self.dismiss()
 
+    # TOOL-09: the chosen tool's color on the outlines, its tab's underline (and its tab while the tabs have the
+    # focus), and the launch item, by a class on the screen naming the tool.
+    tool_css = "\n".join(
+        f"Screen.tool-{t} {{ border: round {c}; }}\n"
+        f"Screen.tool-{t} #scroll {{ border: round {c}; }}\n"
+        f"Screen.tool-{t} #tools Underline > .underline--bar {{ color: {c}; }}\n"
+        f"Screen.tool-{t} #tools:focus Tab.-active {{ background: {c}; color: {DRACULA['background']}; }}\n"
+        f"Screen.tool-{t} #launch {{ background: {c}; }}\n"
+        f"Screen.tool-{t} #launch:hover {{ background: {c} 70%; }}"
+        for t, c in TOOL_COLORS.items())
+
     class RigPicker(App):
         TITLE = "rig"
         LAYOUT = layout
@@ -2470,6 +2498,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     *([Binding("t", "next_tool", "Tool")] if len(tools) > 1 else [])]
         CSS = f"""
         Screen.picker {{ border: round $border; border-title-align: center; border-title-color: $text; }}
+        {tool_css}
         #tools {{ height: 2; }}
         #tools.alone Tab {{ color: $text; }}
         #summary, #sandbox {{ padding: 0 1; }}
@@ -2479,7 +2508,6 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         #bar {{ dock: bottom; height: 1; }}
         #bar Footer {{ dock: none; width: 1fr; }}
         #launch {{ width: auto; height: 1; background: $footer-background; color: $footer-foreground; }}
-        #launch:hover {{ background: {WARN}; }}
         PinDialog, LiveWarning {{ align: center middle; }}
         #dialog {{ width: auto; max-width: 90%; height: auto; border: round $border; background: $surface; padding: 1 2; }}
         #pin-head {{ height: 1; margin-bottom: 1; }}
@@ -2504,9 +2532,9 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         def compose(self) -> ComposeResult:
             alone = len(tools) == 1
             marked = lambda t: Text.assemble(tool_name(t), ("  detected", MUTED)) if alone and detected else tool_name(t)
-            tabs = Tabs(*[Tab(marked(t), id=f"tool-{t}") for t in tools], active=f"tool-{self.tool}", id="tools",
-                        classes="alone" if alone else "")
-            tabs.can_focus = False
+            tabs = ToolTabs(*[Tab(marked(t), id=f"tool-{t}") for t in tools], active=f"tool-{self.tool}", id="tools",
+                            classes="alone" if alone else "")
+            tabs.can_focus = not alone
             yield tabs
             yield Static(id="summary")
             with ScrollableContainer(id="scroll") as scroll:
@@ -2525,7 +2553,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             if focus in layout.rows:
                 picker.row = layout.rows.index(focus)
             self.show()
-            picker.focus()
+            (picker if len(tools) == 1 else self.query_one(ToolTabs)).focus()
             picker.reveal()
             if notice:
                 self.notify(notice, title="rig", timeout=12)
@@ -2547,16 +2575,23 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             """TOOL-09: a tab chosen, by t or a click, chooses its tool; Claude Code's sandbox shows on its tab only."""
             if event.tab is not None and event.tab.id:
                 self.tool = event.tab.id.removeprefix("tool-")
+            self.paint()
+
+        def paint(self) -> None:
+            """TOOL-09: the chosen tool's color, through its class on the picker's screen, and its sandbox line."""
             self.query_one("#sandbox").display = self.tool == CLAUDE
-            self.screen_stack[0].styles.border = ("round", TOOL_COLORS[self.tool])
+            screen = self.screen_stack[0]
+            screen.remove_class(*(f"tool-{t}" for t in TOOL_COLORS))
+            screen.add_class(f"tool-{self.tool}")
+            for rocket in self.query(Rocket):
+                rocket.refresh()
 
         def action_next_tool(self) -> None:
             if not isinstance(self.screen, (PinDialog, FolderBrowser, LiveWarning)):
                 self.query_one(Tabs).action_next_tab()
 
         def show(self) -> None:
-            self.query_one("#sandbox").display = self.tool == CLAUDE
-            self.screen_stack[0].styles.border = ("round", TOOL_COLORS[self.tool])
+            self.paint()
             self.query_one("#summary", Static).update(summary(self.current))
             self.query_one("#scroll").border_title = legend([self.state(c) for c in range(len(names))], bool(self.live()))
             picker = self.query_one(Picker)

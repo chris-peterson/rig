@@ -27,4 +27,4 @@ The picker's outline takes the color of the tool whose tab is chosen, so the too
 | --- | --- | --- | --- |
 | <span style="display:inline-block;width:2.5em;height:1.2em;vertical-align:middle;border:1px solid #888;background:#d97757"></span> | Claude Code | `#d97757` | Claude's clay |
 | <span style="display:inline-block;width:2.5em;height:1.2em;vertical-align:middle;border:1px solid #888;background:#ffffff"></span> | Grok Build | `#ffffff` | xAI's mark, white on black |
-| <span style="display:inline-block;width:2.5em;height:1.2em;vertical-align:middle;border:1px solid #888;background:#10a37f"></span> | Codex | `#10a37f` | OpenAI's green, since its mark is as monochrome as xAI's |
+| <span style="display:inline-block;width:2.5em;height:1.2em;vertical-align:middle;border:1px solid #888;background:#8b93ff"></span> | Codex | `#8b93ff` | Codex's periwinkle |

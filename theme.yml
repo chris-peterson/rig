@@ -32,7 +32,8 @@ colors:
     hex: "#8be9fd"
     use: the built-in rigs in the editor
 
-# TOOL-09: each tool's brand color, for the picker's outline while its tab is chosen.
+# TOOL-09: each tool's brand color, for the picker's outlines, its tab's underline, and the launch item
+# while its tab is chosen.
 tools:
   claude:
     hex: "#d97757"
@@ -41,5 +42,5 @@ tools:
     hex: "#ffffff"
     use: xAI's mark, white on black
   codex:
-    hex: "#10a37f"
-    use: OpenAI's green, since its mark is as monochrome as xAI's
+    hex: "#8b93ff"
+    use: Codex's periwinkle
