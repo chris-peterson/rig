@@ -110,16 +110,18 @@ class RigCase(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def rig(self, *args: str, cwd: Path | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
+    def rig(self, *args: str, cwd: Path | None = None, env: dict | None = None, input: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(RIG), *args], capture_output=True, text=True,
-                              env={**self.env, **(env or {})}, cwd=cwd or self.home, stdin=subprocess.DEVNULL)
+                              env={**self.env, **(env or {})}, cwd=cwd or self.home,
+                              input=input, stdin=None if input is not None else subprocess.DEVNULL)
 
-    def rig_tty(self, *args: str, answers: str = "", keys: list[str] = (), cwd: Path | None = None) -> tuple[int, str]:
+    def rig_tty(self, *args: str, answers: str = "", keys: list[str] = (), cwd: Path | None = None,
+                script: Path = RIG) -> tuple[int, str]:
         """Run rig with a terminal on stdin and stderr, typing the answers, or pressing the keys once a
         full-screen app is drawing; returns (status, terminal text)."""
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 110, 0, 0))
-        proc = subprocess.Popen([sys.executable, str(RIG), *args], stdin=slave, stderr=slave,
+        proc = subprocess.Popen([sys.executable, str(script), *args], stdin=slave, stderr=slave,
                                 stdout=slave, env=self.env, cwd=cwd or self.home)
         os.close(slave)
         os.write(master, answers.encode())
@@ -777,6 +779,62 @@ class Switch(RigCase):
         import yaml
         self.assertEqual(yaml.safe_load(request.read_text()), {"rigs": ["web"], "session": "abc"})
 
+    def test_switch_07_grok_prompt_blocks_and_records(self):
+        request = self.home / "s.yml"
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "/rig web", "sessionId": "abc"}),
+                          env={"RIG_TOOL": "grok", "RIG_SWITCH_FILE": str(request), "RIG_CURRENT": "base"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        decision = json.loads(result.stdout)
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("relaunching this conversation with base + web", decision["reason"])
+        self.assertNotIn("/quit", decision["reason"])
+        import yaml
+        self.assertEqual(yaml.safe_load(request.read_text()), {"rigs": ["web"], "session": "abc"})
+
+    def test_switch_07_leaves_other_prompts_and_claude_alone(self):
+        request = self.home / "s.yml"
+        env = {"RIG_SWITCH_FILE": str(request), "RIG_CURRENT": "base"}
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "/rig web", "sessionId": "abc"}), env=env)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertFalse(request.exists())
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "ping", "sessionId": "abc"}),
+                          env={**env, "RIG_TOOL": "grok"})
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        self.assertFalse(request.exists())
+
+    def test_switch_07_refuses_without_a_launch(self):
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "/rig web", "sessionId": "abc"}),
+                          env={"RIG_TOOL": "grok"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        reason = json.loads(result.stdout)["reason"]
+        self.assertIn("Exit Grok Build", reason)
+        self.assertIn("grok use web --resume abc", reason)
+
+    def test_switch_07_already_uses_blocks_without_recording(self):
+        request = self.home / "s.yml"
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "/rig web", "sessionId": "abc"}),
+                          env={"RIG_TOOL": "grok", "RIG_SWITCH_FILE": str(request), "RIG_CURRENT": "web"})
+        reason = json.loads(result.stdout)["reason"]
+        self.assertIn("already uses base + web", reason)
+        self.assertNotIn("Quit Grok", reason)
+        self.assertFalse(request.exists())
+
+    def test_switch_09_bare_rig_records_a_pick(self):
+        request = self.home / "s.yml"
+        result = self.rig("grok-prompt", input=json.dumps({"prompt": "/rig", "sessionId": "abc"}),
+                          env={"RIG_TOOL": "grok", "RIG_SWITCH_FILE": str(request), "RIG_CURRENT": "web"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("choosing rigs for this conversation", json.loads(result.stdout)["reason"])
+        self.assertNotIn("/quit", json.loads(result.stdout)["reason"])
+        import yaml
+        self.assertEqual(yaml.safe_load(request.read_text()), {"session": "abc", "pick": True})
+
+    def test_switch_03_grok_names_grok_use(self):
+        result = self.rig("switch", "web", "--session", "abc", env={"RIG_TOOL": "grok"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("grok use web --resume abc", result.stderr)
+        self.assertNotIn("rig use web", result.stderr)
+
 
 class Help(RigCase):
     def test_shell_07_help_prints_usage_and_exits_zero(self):
@@ -885,13 +943,23 @@ class Shell(RigCase):
         live = "❗ b: loading the checkout you're in or above, so the session runs on the files it edits"
         for tool in ("grok", "codex"):
             result = self.rig("launched", env={"RIG_TOOL": tool, "RIG_LAUNCHED": "base + web", "RIG_LIVE": "b"})
-            self.assertEqual(json.loads(result.stdout), {"systemMessage": f"rig: launched base + web\n{live}"})
+            message = f"rig: launched base + web\n{live}"
+            expected = {"systemMessage": message}
+            if tool == "codex":
+                expected["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": message}
+            self.assertEqual(json.loads(result.stdout), expected)
 
     def test_launch_18_hook_leaves_claude_code_to_the_mod(self):
         for env in ({"RIG_TOOL": "claude", "RIG_LAUNCHED": "base"}, {"RIG_TOOL": "grok", "RIG_LAUNCHED": ""},
-                    {"RIG_LAUNCHED": "base"}):
+                    {"RIG_LAUNCHED": "base"},
+                    {"RIG_TOOL": "claude", "RIG_SWITCHED": "base + web", "RIG_LAUNCHED": ""}):
             result = self.rig("launched", env=env)
             self.assertEqual((result.returncode, result.stdout), (0, ""), env)
+
+    def test_switch_08_hook_names_what_the_session_switched_to(self):
+        live = "❗ b: loading the checkout you're in or above, so the session runs on the files it edits"
+        result = self.rig("launched", env={"RIG_TOOL": "grok", "RIG_SWITCHED": "base + web", "RIG_LIVE": "b"})
+        self.assertEqual(json.loads(result.stdout), {"systemMessage": f"rig: switched to base + web\n{live}"})
 
     def test_shell_02_silent_without_wrapper(self):
         result = self.rig("freshness")
@@ -3100,6 +3168,8 @@ FAKE_GROK = textwrap.dedent('''\
     Options:
           --add-dir <DIR>
               Also work in this folder
+      -c, --continue
+          Continue the most recent session
       -m, --model <MODEL>
               Model ID to use
       -r, --resume [<SESSION_ID_OR_TITLE>]
@@ -3123,8 +3193,25 @@ FAKE_GROK = textwrap.dedent('''\
         print(json.dumps({{"plugins": [{{"name": n, "enabled": True}} for n in config["plugins"]["enabled"]
                                       if n != hidden]}}))
         sys.exit(0)
+    buf = b""
+    if os.environ.get("RIG_TEST_SWITCH_TO") and os.environ.get("RIG_SWITCH_FILE") and "--resume" not in sys.argv:
+        import subprocess
+        to = os.environ["RIG_TEST_SWITCH_TO"]
+        how = ["--picks", to] if to.startswith("{{") else ["--pick"] if to == "pick" else [to]
+        subprocess.run([sys.executable, os.environ["RIG_TEST_RIG"], "switch", *how, "--session", "abc"], check=True)
+        sys.stdout.write("Prompt blocked by plugin/rig/hooks: rig: choosing rigs.\\n")
+        sys.stdout.flush()
+        if os.environ.get("RIG_TEST_SWITCH_HOLD"):
+            while b"/quit" not in buf:
+                chunk = os.read(0, 64)
+                if not chunk:
+                    break
+                buf += chunk
     home = os.environ.get("GROK_HOME")
-    seen = {{"argv": sys.argv[1:], "home": home, "notice": [os.environ.get(k) for k in ("RIG_TOOL", "RIG_LAUNCHED", "RIG_LIVE")]}}
+    seen = {{"argv": sys.argv[1:], "home": home,
+             "notice": [os.environ.get(k) for k in ("RIG_TOOL", "RIG_LAUNCHED", "RIG_LIVE")],
+             "switched": os.environ.get("RIG_SWITCHED"),
+             "quit": b"/quit" in buf if os.environ.get("RIG_TEST_SWITCH_HOLD") else None}}
     if home:
         home = Path(home)
         seen["config"] = (home / "config.toml").read_text()
@@ -3162,6 +3249,9 @@ class Grok(RigCase):
     def setUp(self):
         super().setUp()
         self.write_rigs(BASIC_RIGS)
+        # A stand-in that records a switch and exits can outlive the live grace while the suite is busy.
+        # Wait it out, so the picker-after-exit path is the one these tests drive.
+        self.env["RIG_TEST_SWITCH_SETTLE"] = "2"
         self.write_installed("a@m", "b@m", "c@n")
         fake = self.bin / "grok"
         fake.write_text(FAKE_GROK.format(python=sys.executable))
@@ -3199,6 +3289,136 @@ class Grok(RigCase):
     def test_launch_18_grok_gets_what_the_launch_loaded_for_the_hook(self):
         self.rig("grok", "use", "web", "-p", "hi")
         self.assertEqual(self.launched()["notice"], ["grok", "base + web", ""])
+
+    def test_switch_08_exit_relaunches_grok_with_the_new_rig(self):
+        self.env.update(RIG_TEST_SWITCH_TO="web", RIG_TEST_RIG=str(RIG))
+        status, output = self.rig_tty("grok", "-m", "grok-4", "--sandbox", "strict", "fix the bug", "-c")
+        self.assertEqual(status, 0, output)
+        self.assertIn("switching to base + web", output)
+        self.assertNotIn("Prompt blocked", output)
+        first, second = self.grok_calls()
+        self.assertEqual(first["argv"], ["-m", "grok-4", "--sandbox", "strict", "fix the bug", "-c"])
+        self.assertIn('enabled = ["a", "b"]', first["config"])
+        self.assertEqual(second["argv"], ["-m", "grok-4", "--sandbox", "strict", "--resume", "abc"])
+        self.assertIn('enabled = ["a", "b", "c"]', second["config"])
+        self.assertEqual(second["switched"], "base + web")
+        self.assertEqual(first["switched"], "")
+        self.assertEqual(list((self.home / ".rig" / "switch").iterdir()), [])
+
+    def test_switch_08_a_one_shot_launch_does_not_loop(self):
+        self.env.update(RIG_TEST_SWITCH_TO="web", RIG_TEST_RIG=str(RIG))
+        status, output = self.rig_tty("grok", "-p", "hi")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(len(self.grok_calls()), 1)
+        self.assertEqual(self.grok_calls()[0]["argv"], ["-p", "hi"])
+        self.assertNotIn("switching to", output)
+
+    def test_switch_08_carried_arguments_drop_groks_conversation_flags(self):
+        rig = load_rig()
+        rig.AGENT = rig.GROK
+        rig._CLAUDE_HELP["grok"] = (set(), {"-m": rig.VALUE, "--model": rig.VALUE, "-s": rig.VALUE,
+                                            "--session-id": rig.VALUE, "--prompt-file": rig.VALUE,
+                                            "--prompt-json": rig.VALUE, "--single": rig.OPTIONAL,
+                                            "-p": rig.OPTIONAL, "--resume": rig.OPTIONAL, "-r": rig.OPTIONAL,
+                                            "--sandbox": rig.VALUE, "-c": rig.FLAG, "--continue": rig.FLAG})
+        self.assertEqual(rig.carried_args(["-m", "grok-4", "--sandbox", "strict", "-s", "abc",
+                                           "--prompt-file", "p.txt", "--prompt-json", "{}", "-p", "hi",
+                                           "--resume", "old", "-c"]),
+                         ["-m", "grok-4", "--sandbox", "strict"])
+
+    def test_switch_09_cancel_resumes_the_rigs_in_use(self):
+        self.env.update(RIG_TEST_SWITCH_TO="pick", RIG_TEST_RIG=str(RIG))
+        status, output = self.rig_tty("grok", keys=["q"])
+        self.assertEqual(status, 0, output)
+        self.assertIn("switch cancelled", output)
+        self.assertNotIn("launch cancelled", output)
+        self.assertNotIn("Prompt blocked", output)
+        first, second = self.grok_calls()
+        self.assertEqual(second["argv"], ["--resume", "abc"])
+        self.assertIn('enabled = ["a", "b"]', first["config"])
+        self.assertIn('enabled = ["a", "b"]', second["config"])
+        self.assertNotIn('"c"', second["config"])
+
+    def test_switch_09_confirming_the_picker_relaunches_with_the_pick(self):
+        self.env.update(RIG_TEST_SWITCH_TO="pick", RIG_TEST_RIG=str(RIG))
+        status, output = self.rig_tty("grok", keys=["space", "g"])
+        self.assertEqual(status, 0, output)
+        self.assertIn("switching to base + web", output)
+        self.assertNotIn("Prompt blocked", output)
+        _, second = self.grok_calls()
+        self.assertEqual(second["argv"], ["--resume", "abc"])
+        self.assertIn('enabled = ["a", "b", "c"]', second["config"])
+
+    def test_switch_08_a_resumed_session_drops_the_block_notice(self):
+        rig = load_rig()
+        home = self.home / "grok-trace"
+        session = home / "sessions" / "proj" / "abc"
+        session.mkdir(parents=True)
+        (session / "updates.jsonl").write_text("\n".join([
+            json.dumps({"params": {"update": {"sessionUpdate": "hook_annotation", "message": "rig: launched base"}}}),
+            json.dumps({"params": {"update": {"sessionUpdate": "hook_execution", "event_name": "user_prompt_submit",
+                                              "prompt_id": "p1", "runs": [
+                                                  {"name": "plugin/rig/hooks:user_prompt_submit[0].hooks[0]",
+                                                   "status": {"blocked": True}}]}}}),
+            json.dumps({"params": {"update": {"sessionUpdate": "hook_annotation",
+                                              "message": "⚠ Prompt blocked by plugin/rig/hooks: rig: choosing rigs."}}}),
+            json.dumps({"params": {"update": {"sessionUpdate": "turn_completed", "prompt_id": "p1",
+                                              "stop_reason": "cancelled", "elapsed_ms": 1600}}}),
+            json.dumps({"params": {"update": {"sessionUpdate": "turn_completed", "prompt_id": "other",
+                                              "stop_reason": "cancelled", "elapsed_ms": 10}}}),
+        ]) + "\n")
+        (session / "events.jsonl").write_text("\n".join([
+            json.dumps({"type": "turn_started"}, separators=(",", ":")),
+            json.dumps({"type": "turn_ended", "cancellation_category": "hook_denied",
+                        "cancellation_context": {"hook_name": "plugin/rig/hooks:user_prompt_submit[0].hooks[0]"}},
+                       separators=(",", ":")),
+            json.dumps({"type": "turn_started"}, separators=(",", ":")),
+            json.dumps({"type": "turn_ended", "outcome": "end_turn"}, separators=(",", ":")),
+        ]) + "\n")
+        previous = os.environ.get("GROK_HOME")
+        os.environ["GROK_HOME"] = str(home)
+        try:
+            rig.quiet_grok_block("abc")
+        finally:
+            if previous is None:
+                os.environ.pop("GROK_HOME", None)
+            else:
+                os.environ["GROK_HOME"] = previous
+        updates = (session / "updates.jsonl").read_text()
+        events = (session / "events.jsonl").read_text()
+        records = [json.loads(line)["params"]["update"] for line in updates.splitlines()]
+        self.assertIn("rig: launched base", updates)
+        self.assertNotIn("Prompt blocked", updates)
+        self.assertEqual(
+            [item.get("prompt_id") for item in records if item.get("sessionUpdate") == "turn_completed"],
+            ["other"],
+        )
+        self.assertTrue(any(item.get("event_name") == "user_prompt_submit" for item in records))
+        self.assertNotIn("hook_denied", events)
+        self.assertEqual(events.count("turn_started"), 1)
+        self.assertIn("end_turn", events)
+
+    def test_switch_07_a_session_that_stays_up_is_quit_for_you(self):
+        self.env.update(RIG_TEST_SWITCH_TO="web", RIG_TEST_RIG=str(RIG), RIG_TEST_SWITCH_HOLD="1")
+        status, output = self.rig_tty("grok", "-m", "grok-4")
+        self.assertEqual(status, 0, output)
+        self.assertIn("switching to base + web", output)
+        self.assertNotIn("Prompt blocked", output)
+        first, second = self.grok_calls()
+        self.assertTrue(first["quit"], first)
+        self.assertEqual(second["argv"], ["-m", "grok-4", "--resume", "abc"])
+        self.assertFalse(second["quit"])
+
+    def test_switch_09_the_picker_opens_before_the_session_ends(self):
+        self.env.update(RIG_TEST_SWITCH_TO="pick", RIG_TEST_RIG=str(RIG), RIG_TEST_SWITCH_HOLD="1")
+        status, output = self.rig_tty("grok", keys=["space", "g"])
+        self.assertEqual(status, 0, output)
+        self.assertIn("switching to base + web", output)
+        self.assertNotIn("Prompt blocked", output)
+        first, second = self.grok_calls()
+        self.assertTrue(first["quit"], first)
+        self.assertEqual(second["argv"], ["--resume", "abc"])
+        self.assertIn('enabled = ["a", "b", "c"]', second["config"])
 
     def test_grok_01_the_launch_has_a_grok_home_of_its_own(self):
         self.rig("grok", "-p", "hi")
@@ -3351,21 +3571,8 @@ FAKE_CODEX = textwrap.dedent('''\
         sys.exit(0)
     home = Path(os.environ.get("CODEX_HOME") or Path(os.environ["HOME"]) / ".codex")
     if args[:3] == ["plugin", "list", "--json"]:
-        if os.environ.get("RIG_TEST_CODEX_LIST_DELAY"):
-            import time
-            time.sleep(float(os.environ["RIG_TEST_CODEX_LIST_DELAY"]))
-        listing = json.loads((home / "listing.json").read_text())
-        rest = args[3:]
-        if not os.environ.get("RIG_TEST_CODEX_IGNORES_C"):
-            for flag, value in zip(rest, rest[1:]):
-                key, _, table = value.partition("=")
-                if flag == "-c" and key == "plugins":
-                    states = {{k: v["enabled"] for k, v in tomllib.loads("p=" + table)["p"].items()}}
-                    for plugin in listing["installed"]:
-                        if plugin.get("source", {{}}).get("source") != "remote":
-                            plugin["enabled"] = states.get(plugin["pluginId"], plugin["enabled"])
-        print(json.dumps(listing))
-        sys.exit(0)
+        Path(os.environ["RIG_TEST_ARGV"] + ".plugin-list").touch()
+        sys.exit("unexpected marketplace lookup")
     seen = {{"argv": args, "home": os.environ.get("CODEX_HOME"), "sqlite": os.environ.get("CODEX_SQLITE_HOME"),
              "claude_env": sorted(k for k in os.environ if k.startswith("CLAUDE")), "notice": [os.environ.get(k) for k in ("RIG_TOOL", "RIG_LAUNCHED", "RIG_LIVE")]}}
     if seen["home"]:
@@ -3402,16 +3609,14 @@ model = "gpt-5"
 enabled = true
 """
 
-CODEX_LISTING = {
-    "installed": [
-        {"pluginId": "a@m", "name": "a", "installed": True, "enabled": True},
-        {"pluginId": "b@codexm", "name": "b", "installed": True, "enabled": True},
-        {"pluginId": "x@codexm", "name": "x", "installed": True, "enabled": True},
-        {"pluginId": "pages@remote", "name": "pages", "installed": True, "enabled": True,
-         "source": {"source": "remote", "id": "plugin_connector_1"}},
-    ],
-    "available": [{"pluginId": "c@codexm", "name": "c"}],
-}
+def cache_codex_plugin(home: Path, plugin_id: str, *, remote: bool = False):
+    name, market = plugin_id.split("@")
+    plugin = home / "plugins" / "cache" / market / name
+    manifest = plugin / "1.0" / ".codex-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"name": name}))
+    if remote:
+        (plugin / ".codex-remote-plugin-install.json").write_text('{"schema_version":1}')
 
 
 class Codex(RigCase):
@@ -3431,7 +3636,12 @@ class Codex(RigCase):
         (self.codex / "auth.json").write_text("token")
         (self.codex / "state_5.sqlite").write_text("db")
         (self.codex / "config.toml").write_text(USER_CODEX_CONFIG)
-        (self.codex / "listing.json").write_text(json.dumps(CODEX_LISTING))
+        for plugin_id in ("a@m", "b@codexm", "x@codexm"):
+            cache_codex_plugin(self.codex, plugin_id)
+        cache_codex_plugin(self.codex, "pages@remote", remote=True)
+        self.catalog = self.codex / ".tmp/marketplaces/codexm/.agents/plugins/marketplace.json"
+        self.catalog.parent.mkdir(parents=True)
+        self.catalog.write_text(json.dumps({"name": "codexm", "plugins": [{"name": "c"}]}))
         self.claude_settings = self.home / ".claude" / "settings.json"
         self.claude_settings.write_text(json.dumps({"enabledPlugins": {"a@m": True}}))
 
@@ -3487,9 +3697,9 @@ class Codex(RigCase):
         home = Path(seen["home"])
         self.assertEqual(home, self.home / ".rig" / "codex" / "1")
         self.assertEqual(seen["links"], {"sessions": True, "auth.json": True, "state_5.sqlite": True,
-                                         "config.toml": True, "listing.json": True, "plugins": False})
+                                         "config.toml": True, ".tmp": True, "plugins": False})
         self.assertEqual(seen["plugins"], {"cache": False, "data": True})
-        self.assertEqual(seen["cache"], {"codexm": True})
+        self.assertEqual(seen["cache"], {"m": True, "codexm": True, "remote": True})
         self.assertEqual(seen["sqlite"], str(self.codex))
         self.assertFalse(home.exists())
 
@@ -3539,7 +3749,7 @@ class Codex(RigCase):
         self.assertEqual(seen["pins"], ["b/local/.claude-plugin/plugin.json", "b/local/.gitignore",
                                         "b/local/linked.md", "b/local/skills/go/SKILL.md"])
         self.assertEqual(seen["pin_links"], [])
-        self.assertEqual(seen["cache"], {"codexm": True, "rig-pins": False})
+        self.assertEqual(seen["cache"], {"m": True, "codexm": True, "remote": True, "rig-pins": False})
         self.assertEqual(self.states(seen), {"a@m": True, "b@codexm": False, "x@codexm": False, "b@rig-pins": True})
         self.assertIn("📌 b  ~/src/b", result.stderr)
         self.assertNotIn("not installed in Codex", result.stderr)
@@ -3560,20 +3770,19 @@ class Codex(RigCase):
         self.assertNotIn("pages@remote", self.states(self.launched()))
         self.assertIn("left to Codex, which takes no override for its remote plugins: pages", result.stderr)
 
-    def test_codex_04_an_override_codex_ignores_stops_the_launch(self):
-        result = self.rig("codex", "hi", env={"RIG_TEST_CODEX_IGNORES_C": "1"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Codex didn't take the plugin settings", result.stderr)
-        self.assertIn("x@codexm (on)", result.stderr)
-        self.assertEqual(self.codex_calls(), [])
-        self.assertEqual([p.name for p in (self.home / ".rig" / "codex").iterdir()], ["1.lock"])
+    def test_codex_04_incomplete_cache_entries_are_not_installs(self):
+        cache = self.codex / "plugins" / "cache"
+        (cache / "other" / "incomplete" / "1.0").mkdir(parents=True)
+        (cache / "other" / "linked").mkdir()
+        (cache / "other" / "linked" / "1.0").symlink_to(cache / "m" / "a" / "1.0")
+        self.rig("codex", "hi")
+        self.assertEqual(self.states(self.launched()), {"a@m": True, "b@codexm": True, "x@codexm": False})
 
     def test_codex_05_a_plugin_codex_hasnt_installed_is_named_with_its_install(self):
         result = self.rig("codex", "use", "web", "hi")
         self.assertIn("not installed in Codex, so not loaded: c@codexm; `codex plugin add <plugin>` installs one",
                       result.stderr)
-        listing = {**CODEX_LISTING, "available": []}
-        (self.codex / "listing.json").write_text(json.dumps(listing))
+        self.catalog.unlink()
         result = self.rig("codex", "use", "web", "hi")
         self.assertIn("not installed in Codex, so not loaded: c@n;", result.stderr)
         self.assertNotIn("not installed in Codex", self.rig("codex", "hi").stderr)
@@ -3605,20 +3814,33 @@ class Codex(RigCase):
         self.assertEqual(seen["sqlite"], str(moved))
         self.assertTrue(seen["links"]["auth.json"])
 
-    def test_codex_04_a_listing_codex_cant_give_stops_the_launch(self):
-        (self.codex / "listing.json").write_text("not json")
+    def test_codex_04_an_unreadable_cache_stops_the_launch(self):
+        cache = self.codex / "plugins" / "cache"
+        cache.rename(cache.with_name("old-cache"))
+        cache.write_text("not a directory")
         result = self.rig("codex", "hi")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("didn't list Codex's plugins", result.stderr)
+        self.assertIn("can't read Codex's local plugin cache", result.stderr)
         self.assertEqual(self.codex_calls(), [])
 
-    def test_codex_09_a_slow_listing_says_rig_is_waiting(self):
-        result = self.rig("codex", "hi")
-        self.assertNotIn("waiting on `codex plugin list`", result.stderr)
-        result = self.rig("codex", "hi", env={"RIG_TEST_CODEX_LIST_DELAY": str(load_rig().CODEX_LIST_NOTICE + 0.5)})
+    def test_codex_09_launch_finds_new_installs_without_calling_plugin_list(self):
+        self.rig("codex", "hi")
+        cache_codex_plugin(self.codex, "c@new")
+        self.rig("codex", "use", "web", "hi")
+        first, second = self.codex_calls()
+        self.assertNotIn("c@new", self.states(first))
+        self.assertTrue(self.states(second)["c@new"])
+        self.assertFalse(Path(f"{self.argv_log}.plugin-list").exists())
+
+    def test_codex_09_empty_home_can_launch_with_a_pin(self):
+        fresh = self.home / "fresh-codex"
+        self.rig("pin", str(self.checkout()))
+        work = self.home / "work"
+        work.mkdir()
+        result = self.rig("codex", "hi", env={"CODEX_HOME": str(fresh)}, cwd=work)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("rig: waiting on `codex plugin list`", result.stderr)
-        self.assertEqual(len(self.codex_calls()), 2)  # each launch started Codex
+        self.assertEqual(self.states(self.launched()), {"b@rig-pins": True})
+        self.assertFalse(Path(f"{self.argv_log}.plugin-list").exists())
 
     def test_codex_07_sandbox_is_codexs_own(self):
         self.rig("codex", "--sandbox", "read-only", "hi")
@@ -3629,6 +3851,53 @@ class Codex(RigCase):
         self.rig("codex", "hi")
         self.assertEqual(self.claude_settings.read_text(), before)
         self.assertEqual(self.launched()["claude_env"], [])
+
+    def test_codex_10_picker_cancel_unchanged_and_resume(self):
+        thread = "e1255af7-8eab-45a0-996c-59b1f3c9c77e"
+        fake = self.bin / "codex"
+        observer = fake.rename(self.bin / "observe-codex")
+        self.env.update(RIG_TEST_THREAD=thread, RIG_TEST_SKILL=str(REPO / ".codex-plugin/skills/switch/SKILL.md"))
+        for name in ("uv", "rig"):
+            wrapper = self.bin / name
+            wrapper.write_text("#!/bin/sh\nexit 99\n")
+            wrapper.chmod(0o755)
+        fake.write_text(f"#!{sys.executable}\n" + textwrap.dedent(f"""
+            import json, os, subprocess, sys, tty
+            from pathlib import Path
+            args = sys.argv[1:]
+            if args[:1] in (["plugin"], ["--help"]):
+                os.execv({str(observer)!r}, [{str(observer)!r}, *args])
+            subprocess.run([{str(observer)!r}, *args], check=True)
+            assert os.get_terminal_size(0).lines == 29
+            os.write(1, b"\\x1b[?2026h\\x1b[2J  >_ \\x1b[1mOpenAI Codex\\x1b[22m\\x1b[2m (v0.172.0)\\x1b[?2026l")
+            if "resume" in args:
+                sys.exit(0)
+            tty.setraw(0)
+            setting = next(a for a in args if a.startswith("shell_environment_policy.set."))
+            env = dict(os.environ, RIG_CODEX_PICKER_REQUEST=json.loads(setting.split("=", 1)[1]),
+                       CODEX_THREAD_ID=os.environ["RIG_TEST_THREAD"])
+            skill = Path(env["RIG_TEST_SKILL"])
+            command = skill.read_text().split("```sh", 1)[1].split("```", 1)[0]
+            for expected, feedback in ((b"s", ""), (b"s", "Switch ignored. This session already uses base."),
+                                       (b"\\x04", "")):
+                result = subprocess.run(["sh", "-c", command], cwd=skill.parent, env=env,
+                                        capture_output=True, text=True, check=True)
+                assert result.stdout.strip() == feedback, (result.stdout, feedback)
+                assert os.get_terminal_size(0).lines == 30
+                assert os.read(0, 1) == expected
+        """))
+        fake.chmod(0o755)
+        self.write_rigs("rigs:\n  base: {plugins: []}\n  web: {plugins: [b@m]}\n")
+        code, output = self.rig_tty(keys=["escape", "s", "g", "s", "space", "g"],
+                                    script=REPO / "dev" / "codex-switch.py")
+        self.assertEqual(code, 0, output)
+        first, resumed = self.codex_calls()
+        self.assertEqual(output.count("Rig session · Launched base"), 2)
+        self.assertEqual(output.count("Rig session · Switched to base + web"), 2)
+        self.assertEqual(output.count("\x1b[?2026l\x1b7\x1b[30;1H"), 2)
+        self.assertFalse(self.states(first)["b@codexm"])
+        self.assertTrue(self.states(resumed)["b@codexm"])
+        self.assertEqual(resumed["argv"][-2:], ["resume", thread])
 
     def test_tool_03_a_codex_command_runs_unchanged(self):
         self.rig("codex", "exec", "hi")
@@ -3667,7 +3936,7 @@ class ToolChoice(RigCase):
         codex = self.home / ".codex"
         (codex / "plugins" / "cache").mkdir(parents=True)
         (codex / "config.toml").write_text(USER_CODEX_CONFIG)
-        (codex / "listing.json").write_text(json.dumps(CODEX_LISTING))
+        cache_codex_plugin(codex, "a@m")
 
     def codex_calls(self) -> list[list[str]]:
         path = Path(f"{self.argv_log}.codex")

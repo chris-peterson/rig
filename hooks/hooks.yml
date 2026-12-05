@@ -6,6 +6,9 @@ hooks:
   - event: SessionStart
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/launched.sh"'
     description: In Grok Build and Codex, says what rig launched; Claude Code gets the /rig mod's toast instead.
+  - event: UserPromptSubmit
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/grok-switch.sh"'
+    description: In a Grok Build session rig launched, /rig opens the picker or records a switch, then ends the session so it resumes on the new rigs. Other sessions are left alone.
 modules:
   - path: ./switch.ts
     description: /rig opens the --select picker inside the session, then relaunches the conversation with what you pick.
