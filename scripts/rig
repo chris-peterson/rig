@@ -197,8 +197,13 @@ def exec_claude(args: list[str]) -> None:
 
 def interactive(args: list[str]) -> bool:
     """A person at a terminal starting a session they will type into. Codex's `-p` is `--profile`; Codex runs
-    without a session through `codex exec`, a subcommand rig passes through."""
-    printing = set() if AGENT == CODEX else {"-p", "--print"}
+    without a session through `codex exec`, a subcommand rig passes through. Grok Build's `-p` is `--single`."""
+    if AGENT == CODEX:
+        printing: set[str] = set()
+    elif AGENT == GROK:
+        printing = {"-p", "--single", "--print"}
+    else:
+        printing = {"-p", "--print"}
     return sys.stdin.isatty() and sys.stderr.isatty() and not printing & set(args)
 
 
@@ -613,9 +618,9 @@ def ensure_config(args: list[str]) -> dict:
 
 
 def launch(selected: list[str] | None, args: list[str]) -> None:
-    """COMPOSE-04, LAUNCH-06, CLAUDE-04, SWITCH-06, TOOL-06..08: launch the base rig with the named rigs, or the default
-    ones, in the tool the launch names, offers, or the user picks; at a terminal, stay Claude Code's parent so a switch
-    can relaunch the conversation with other rigs."""
+    """COMPOSE-04, LAUNCH-06, CLAUDE-04, SWITCH-06, SWITCH-08, TOOL-06..08: launch the base rig with the named rigs,
+    or the default ones, in the tool the launch names, offers, or the user picks; at a terminal, stay Claude Code's
+    or Grok Build's parent so a switch can relaunch the conversation with other rigs."""
     offer_tools(args)
     if choosing() and not at_terminal():
         fail(f"rig launches {' or '.join(map(tool_name, TOOLS))} here, and with no one at a terminal to choose, "
@@ -634,12 +639,12 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
         fail(f"{NONE} launches one tool with no plugins; name it: {name_the_tool(TOOLS, f' use {NONE}')}")
     selected, arguments, chose = claude_args(selected, args, select_flag or choosing(), reasons)
     remember_tool()
-    if AGENT in (GROK, CODEX):
+    if AGENT == GROK:
+        raise SystemExit(launch_grok(selected, arguments, chose, args))
+    if AGENT == CODEX:
         cwd = Path.cwd()
         notice = {TOOL_ENV: AGENT, LAUNCHED_ENV: label(selected, *picked(chose)),
                   LIVE_ENV: " ".join(pin["plugin"] for pin in chose["loaded"] if pinned_here(pin, cwd))}
-        if AGENT == GROK:
-            raise SystemExit(run_grok(arguments, chose["enabled"], chose["loaded"], notice))
         raise SystemExit(run_codex(arguments, chose["ids"], chose["loaded"], notice))
     if not interactive(args):
         os.environ.update(chose.get("env", {}))
@@ -654,7 +659,7 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
                                             LAUNCHED_ENV: "" if switched else label(selected, *picked(chose)),
                                             LIVE_ENV: " ".join(live), **launch_env})
             switch = take_switch(request)
-            if switch is None:
+            if switch is None or "rigs" not in switch:
                 raise SystemExit(status)
             args = [*carried_args(args), "--resume", switch["session"]]
             picks = switch if "pins" in switch else None
@@ -665,17 +670,85 @@ def launch(selected: list[str] | None, args: list[str]) -> None:
         request.unlink(missing_ok=True)
 
 
+def picks_of(chose: dict) -> dict:
+    """The plugins and pins a launch picked beyond its rigs, the shape a switch records and a later launch reads."""
+    return {"added": list(chose.get("added", [])), "removed": list(chose.get("removed", [])),
+            "pins": dict(chose.get("pins", {}))}
+
+
+def launch_grok(selected: list[str], arguments: list[str], chose: dict, args: list[str]) -> int:
+    """GROK-01..05, SWITCH-07..09: run Grok Build, and at a terminal stay its parent so /rig can relaunch the
+    conversation with other rigs. The picker opens over a session that is still up, and confirming ends Grok;
+    a session that has already exited leaves the picker until afterwards. A one-shot launch (`-p`, `--single`)
+    returns when Grok does."""
+    cwd = Path.cwd()
+
+    def notice(switched: str) -> dict[str, str]:
+        live = " ".join(pin["plugin"] for pin in chose["loaded"] if pinned_here(pin, cwd))
+        if not interactive(args):
+            return {TOOL_ENV: GROK, LAUNCHED_ENV: label(selected, *picked(chose)), LIVE_ENV: live}
+        return {TOOL_ENV: GROK, SWITCH_ENV: str(request), CURRENT_RIG_ENV: " ".join(selected) or BASE,
+                PICKS_ENV: json.dumps(picks_of(chose)), SWITCHED_ENV: switched,
+                LAUNCHED_ENV: "" if switched else label(selected, *picked(chose)), LIVE_ENV: live}
+
+    def on_switch(path: Path) -> str:
+        """SWITCH-09: open the picker while Grok is up. 'quit' ends the session; 'stay' leaves it."""
+        switch = read_yaml(path)
+        if not isinstance(switch, dict) or not switch.get("pick"):
+            return "quit" if isinstance(switch, dict) and "rigs" in switch else "stay"
+        try:
+            picked_rigs, _, picked_chose = claude_args(selected, args, select=True, picks=picks_of(chose),
+                                                       allow_cancel=True, reselect=True)
+        except LaunchCancelled:
+            path.unlink(missing_ok=True)
+            return "stay"
+        write_yaml(path, {"session": switch["session"], "rigs": picked_rigs, **picks_of(picked_chose)})
+        return "quit"
+
+    if not interactive(args):
+        return run_grok(arguments, chose["enabled"], chose["loaded"], notice(""))
+    request = switch_file()
+    switched = ""
+    try:
+        while True:
+            status = run_grok(arguments, chose["enabled"], chose["loaded"], notice(switched), on_switch)
+            switch = take_switch(request)
+            if switch is None:
+                return status
+            quiet_grok_block(str(switch.get("session") or ""))
+            args = [*carried_args(args), "--resume", switch["session"]]
+            try:
+                if switch.get("pick"):
+                    selected, arguments, chose = claude_args(selected, args, select=True, picks=picks_of(chose),
+                                                            allow_cancel=True, reselect=True)
+                else:
+                    recorded = switch if "pins" in switch else None
+                    selected, arguments, chose = claude_args(switch["rigs"], args, picks=recorded, allow_cancel=True)
+            except LaunchCancelled:
+                arguments = args
+                print(f"{PROG}: switch cancelled; resuming this conversation with "
+                      f"{label(selected, *picked(chose))}", file=sys.stderr)
+                continue
+            switched = label(selected, *picked(chose))
+            print(f"{PROG}: switching to {switched}, resuming this conversation", file=sys.stderr)
+    finally:
+        request.unlink(missing_ok=True)
+
+
 # The options that pick or start a conversation, which a switch's --resume replaces; -w makes the worktree the
 # first launch already made, and -p never reaches a switch, since a switch needs a terminal.
 FIRST_LAUNCH_ONLY = {"-c", "--continue", "-r", "--resume", "--session-id", "--fork-session", "--from-pr",
                      "--teleport", "-w", "--worktree", "-p", "--print"}
+# Grok Build's own names for the same idea. `-s` is Codex's sandbox, so it stays out of the set above.
+GROK_LAUNCH_ONLY = {"--single", "-s", "--prompt-file", "--prompt-json"}
 
 
 def carried_args(args: list[str]) -> list[str]:
-    """SWITCH-06: the arguments a switch's relaunch keeps from the launch before it: each option passed through
-    to Claude Code with its values, read as `claude --help` says it takes them, less the ones that pick or start
+    """SWITCH-06, SWITCH-08: the arguments a switch's relaunch keeps from the launch before it: each option passed
+    through to the tool with its values, read as its `--help` says it takes them, less the ones that pick or start
     a conversation. The prompt, and anything after `--`, stays behind, so the relaunch adds no turn."""
     takes = claude_help()[1]
+    drop = FIRST_LAUNCH_ONLY | (GROK_LAUNCH_ONLY if AGENT == GROK else set())
     end = args.index("--") if "--" in args else len(args)
     kept, index = [], 0
     while index < end:
@@ -689,7 +762,7 @@ def carried_args(args: list[str]) -> list[str]:
         elif "=" not in arg and takes.get(option) in (OPTIONAL, VALUES):
             while index < end and not args[index].startswith("-") and (takes[option] == VALUES or not values):
                 values, index = [*values, args[index]], index + 1
-        if option not in FIRST_LAUNCH_ONLY:
+        if option not in drop:
             kept += [arg, *values]
     return kept
 
@@ -718,8 +791,12 @@ def confirmation(current: Plan, rows: list[str]) -> tuple[str, str | None]:
     return "\n".join(lines), next((row for row in rows_named if row), None)
 
 
+class LaunchCancelled(Exception):
+    """The person at the terminal closed the picker, or declined a confirm, and the caller keeps the session."""
+
+
 def claude_args(selected: list[str], args: list[str], select: bool = False, reasons: dict = {},
-                picks: dict | None = None) -> tuple[list[str], list[str], dict]:
+                picks: dict | None = None, allow_cancel: bool = False, reselect: bool = False) -> tuple[list[str], list[str], dict]:
     """CLAUDE-01, INSTALL-01, INSTALL-02, CLAUDE-02, PIN-10, PIN-15, LAUNCH-01..02, LAUNCH-05, LAUNCH-07, SWITCH-02: the rigs
     the launch uses, the arguments that start Claude Code with them once their plugins are installed and the pins chosen,
     and what was picked beyond the rigs. The reasons are the rules that made rigs defaults, for the ones still
@@ -735,7 +812,7 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     if NONE in selected:
         sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
         if AGENT != CLAUDE:
-            confirm_none(selected, args)
+            confirm_none(selected, args, allow_cancel)
             print(f"rig: {NONE}, no plugins", *describe_pins([(pin, False) for pin in read_pins()]),
                   f"tool: {tool_name()}", sep="\n", file=sys.stderr)
             return selected, args, {"added": [], "removed": [], "pins": {}, "enabled": [], "ids": [], "loaded": []}
@@ -744,10 +821,10 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     installed = installed_for(cwd)
     pins = checked_pins()
     current = plan(selected, rigs, installed, pins, cwd, *picked(picks))
-    if picks is not None:
+    if picks is not None and not reselect:
         chosen = [(offer.pin, offer.locked or picks["pins"].get(offer.pin["path"], offer.selected))
                   for offer in current.offered]
-    elif select or (interactive(args) and any(offer.skipped for offer in current.offered)):
+    elif select or reselect or (interactive(args) and any(offer.skipped for offer in current.offered)):
         plan_for = lambda names, *more: plan(names, rigs, installed, pins, cwd, *more)
         notice, focus, warn = "", None, False
         unsettled = bool(current.missing) or any(not offer.settled for offer in current.offered)
@@ -759,8 +836,9 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
             if unsettled:
                 notice, focus = confirmation(current, graph_of(columns, everything, pins).rows)
                 warn, unsettled = True, False
+            seeded = picks.get("pins") if reselect and picks else None
             app = select_app(plan_for, columns, everything, pins, current, "--sandbox" in args, invocation(),
-                             notice, focus, warn, TOOLS or [AGENT], AGENT, not NAMED)
+                             notice, focus, warn, TOOLS or [AGENT], AGENT, not NAMED, seeded)
             answer = run_app(app)
             AGENT = app.tool
             if answer is None or answer[0] != EDIT:
@@ -771,6 +849,8 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
             rigs = config["rigs"]
             current = plan([name for name in answer[1] if name in rigs or name == FULL], rigs, installed, pins, cwd, *answer[2:])
         if answer is None:
+            if allow_cancel:
+                raise LaunchCancelled()
             fail("launch cancelled.")
         selected, chosen, *more = answer
         current = plan(selected, rigs, installed, pins, cwd, *more)
@@ -816,7 +896,7 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     return selected, ["--settings", json.dumps(settings), *plugin_dirs, *args], {**chose, "env": launch_env, "live": live}
 
 
-def confirm_none(selected: list[str], args: list[str]) -> None:
+def confirm_none(selected: list[str], args: list[str], allow_cancel: bool = False) -> None:
     """COMPOSE-07..08: `none` goes alone, and only once the user at the terminal confirms it."""
     if selected != [NONE]:
         fail(f"{NONE} launches {tool_name()} with no plugins, so it goes alone: rig use {NONE}")
@@ -827,6 +907,8 @@ def confirm_none(selected: list[str], args: list[str]) -> None:
     sys.stderr.write(f"{PROG}: {warning}\nLaunch with no plugins? [y/N] ")
     sys.stderr.flush()
     if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+        if allow_cancel:
+            raise LaunchCancelled()
         fail("launch cancelled.")
 
 
@@ -865,6 +947,70 @@ def take_switch(path: Path) -> dict | None:
     return switch
 
 
+def quiet_grok_block(session: str) -> None:
+    """SWITCH-08: a blocked `/rig` is how Grok keeps the command from the model, and Grok records that block as a
+    warning on the conversation. The resumed session should not show it."""
+    if not session:
+        return
+    root = grok_home() / "sessions"
+    if not root.is_dir():
+        return
+    folders = [path for path in root.rglob(session) if path.is_dir()]
+    if len(folders) != 1:
+        return
+    folder = folders[0]
+    blocked: set[str] = set()
+    updates = folder / "updates.jsonl"
+    if updates.is_file():
+        kept = []
+        for line in updates.read_text().splitlines(keepends=True):
+            try:
+                update = json.loads(line).get("params", {}).get("update", {})
+            except json.JSONDecodeError:
+                kept.append(line)
+                continue
+            kind = update.get("sessionUpdate")
+            runs = update.get("runs") if isinstance(update.get("runs"), list) else []
+            if any(run.get("name", "").startswith("plugin/rig/hooks:user_prompt_submit")
+                   and (run.get("status") or {}).get("blocked") for run in runs if isinstance(run, dict)):
+                blocked.add(str(update.get("prompt_id") or ""))
+            message = update.get("message") if isinstance(update.get("message"), str) else ""
+            if kind == "hook_annotation" and "Prompt blocked by plugin/rig/hooks" in message:
+                continue
+            if kind == "turn_completed" and update.get("stop_reason") == "cancelled" and str(update.get("prompt_id") or "") in blocked:
+                continue
+            kept.append(line)
+        updates.write_text("".join(kept))
+    events = folder / "events.jsonl"
+    if events.is_file():
+        kept: list[str] = []
+        previous_line, previous_event = "", None
+        for line in events.read_text().splitlines(keepends=True):
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                if previous_line:
+                    kept.append(previous_line)
+                previous_line, previous_event = line, None
+                continue
+            context = event.get("cancellation_context") if isinstance(event.get("cancellation_context"), dict) else {}
+            denied = (isinstance(event, dict) and event.get("type") == "turn_ended"
+                      and event.get("cancellation_category") == "hook_denied"
+                      and str(context.get("hook_name") or "").startswith("plugin/rig/hooks:user_prompt_submit"))
+            started = isinstance(previous_event, dict) and previous_event.get("type") == "turn_started"
+            if denied and started:
+                previous_line, previous_event = "", None
+                continue
+            if denied:
+                continue
+            if previous_line:
+                kept.append(previous_line)
+            previous_line, previous_event = line, event if isinstance(event, dict) else None
+        if previous_line:
+            kept.append(previous_line)
+        events.write_text("".join(kept))
+
+
 def run_claude(args: list[str], env: dict[str, str]) -> int:
     """LAUNCH-06: run the tool as a child, leaving Ctrl-C to it, and return its exit status.
 
@@ -884,6 +1030,152 @@ def run_claude(args: list[str], env: dict[str, str]) -> int:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     return 128 - status if status < 0 else status
+
+
+def relay_grok(args: list[str], env: dict[str, str], request: Path, on_switch) -> int:
+    """SWITCH-07, SWITCH-09: run Grok on a pty this process owns, so `/rig` can take the terminal.
+
+    A switch file that appears while Grok is still up opens the picker here, when the switch asks for one, then
+    `/quit` is typed for the user and the session ends. A stand-in that records the switch and exits leaves the
+    file for the parent, which opens the picker after the process is gone."""
+    import errno
+    import fcntl
+    import pty
+    import select
+    import signal
+    import termios
+    import time
+    import tty
+
+    def write_all(fd: int, data: bytes) -> None:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view):]
+
+    terminal, screen = sys.stdin.fileno(), sys.stdout.fileno()
+    saved = termios.tcgetattr(terminal)
+    master, slave = pty.openpty()
+    child = None
+    stopping = None
+
+    def resize(*_):
+        termios.tcsetwinsize(master, termios.tcgetwinsize(terminal))
+
+    def stop(signum, _frame):
+        nonlocal stopping
+        stopping = signum
+        if child is not None and child.poll() is None:
+            child.send_signal(signum)
+
+    def claim():
+        try:
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        except OSError:
+            pass
+
+    muted = False
+
+    def pump(timeout: float) -> bytes | None:
+        """Copy terminal bytes until the timeout. None means Grok's pty closed.
+
+        Once `/rig` is in, Grok's own output stays off the screen: the block notice is a warning, and the
+        picker or the relaunch is what the user should see. The switch file lands before Grok can draw that
+        notice, so the same read that carries it is dropped."""
+        nonlocal muted
+        ready, _, _ = select.select([terminal, master], [], [], timeout)
+        if master in ready:
+            try:
+                output = os.read(master, 65536)
+            except OSError as error:
+                if error.errno == errno.EIO:
+                    return None
+                raise
+            if not output:
+                return None
+            if not armed and request.exists():
+                muted = True
+            if not muted:
+                write_all(screen, output)
+        if terminal in ready:
+            keys = os.read(terminal, 65536)
+            if not keys:
+                return None
+            write_all(master, keys)
+        return b""
+
+    previous = {sig: signal.signal(sig, handler) for sig, handler in (
+        (signal.SIGWINCH, resize), (signal.SIGTERM, stop), (signal.SIGHUP, stop))}
+    try:
+        resize()
+        termios.tcsetattr(slave, termios.TCSANOW, saved)
+        try:
+            child = subprocess.Popen([AGENT, *args], stdin=slave, stdout=slave, stderr=slave,
+                                     env={**os.environ, **env}, start_new_session=True, preexec_fn=claim)
+        except FileNotFoundError:
+            fail(f"{AGENT} is not on PATH.")
+        os.close(slave)
+        slave = None
+        tty.setraw(terminal, termios.TCSANOW)
+        armed = False
+        quit_again = None
+        while child.poll() is None and stopping is None:
+            if pump(0.05) is None:
+                break
+            if child.poll() is not None or stopping is not None:
+                break
+            if armed or not request.exists():
+                if not request.exists():
+                    armed = False
+                if quit_again is not None and time.monotonic() >= quit_again and child.poll() is None:
+                    try:
+                        write_all(master, b"/quit\r")
+                    except OSError:
+                        pass
+                    quit_again = None
+                continue
+            # The file shows up while the hook is still returning. A process that exits with it is done;
+            # one still up is a session, and the picker takes the terminal before that session ends.
+            # Hold Grok's drawing from here, so its block warning never reaches the screen. The grace is
+            # short on a real launch; a slow stand-in can ask for longer with RIG_TEST_SWITCH_SETTLE.
+            muted = True
+            try:
+                grace = float(os.environ.get("RIG_TEST_SWITCH_SETTLE") or "0.2")
+            except ValueError:
+                grace = 0.2
+            settle = time.monotonic() + grace
+            while time.monotonic() < settle and child.poll() is None and stopping is None:
+                if pump(0.05) is None:
+                    break
+            if child.poll() is not None or stopping is not None:
+                break
+            armed = True
+            termios.tcsetattr(terminal, termios.TCSANOW, saved)
+            try:
+                action = on_switch(request)
+            finally:
+                if child.poll() is None:
+                    tty.setraw(terminal, termios.TCSANOW)
+            if action == "stay":
+                muted = False
+            elif action == "quit" and child.poll() is None:
+                write_all(master, b"/quit\r")
+                quit_again = time.monotonic() + 1.0
+        status = child.wait()
+        return 128 + stopping if stopping is not None else (128 - status if status < 0 else status)
+    finally:
+        termios.tcsetattr(terminal, termios.TCSADRAIN, saved)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if slave is not None:
+            os.close(slave)
+        if child is not None and child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        os.close(master)
 
 
 PLUGINS_TABLE = re.compile(r"(?ms)^\[plugins(?:\.[^\]\n]*)?\][^\n]*(?:\n|\Z).*?(?=^\[|\Z)")
@@ -1015,9 +1307,10 @@ def tool_slot():
             slot += 1
 
 
-def run_grok(args: list[str], names: list[str], loaded: list[dict], notice: dict[str, str]) -> int:
-    """GROK-01..05, GROK-09: run Grok Build with a grok home of its own, holding the launch's plugins and pins, carry
-    what the session wrote back to the user's grok home, and return grok's exit status."""
+def run_grok(args: list[str], names: list[str], loaded: list[dict], notice: dict[str, str], on_switch=None) -> int:
+    """GROK-01..05, GROK-09, SWITCH-07, SWITCH-09: run Grok Build with a grok home of its own, holding the launch's
+    plugins and pins, carry what the session wrote back to the user's grok home, and return grok's exit status.
+    An interactive launch owns Grok's terminal, so a switch can open the picker and end the session itself."""
     import shutil
     user = grok_home()
     config_file = user / "config.toml"
@@ -1032,7 +1325,11 @@ def run_grok(args: list[str], names: list[str], loaded: list[dict], notice: dict
         if missed:
             print(f"not loaded by grok, which doesn't find {'it' if len(missed) == 1 else 'them'}: "
                   f"{', '.join(missed)}", file=sys.stderr)
-        return run_claude(args, {"GROK_HOME": str(home), **notice})
+        child_env = {"GROK_HOME": str(home), **notice}
+        request = notice.get(SWITCH_ENV)
+        if on_switch is not None and request and sys.stdin.isatty() and sys.stdout.isatty():
+            return relay_grok(args, child_env, Path(request), on_switch)
+        return run_claude(args, child_env)
     finally:
         try:
             carry_back(home, user, original, written)
@@ -1049,36 +1346,29 @@ def codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
 
 
-CODEX_LIST_NOTICE = 2  # CODEX-09: seconds a launch waits on Codex's plugin listing before saying so
-CODEX_LIST_LIMIT = 300  # CODEX-09: seconds before CODEX-04 stops the launch
-
-
-def codex_listing(env: dict[str, str], override: list[str] = ()) -> dict:
-    """What `codex plugin list --json` reports: the plugins Codex has installed from a marketplace, the remote ones
-    that come with the user's account, and those its marketplaces offer."""
+def codex_installs(home: Path) -> tuple[set[str], list[str]]:
+    """CODEX-03, CODEX-04, CODEX-09: discover materialized installs without starting Codex."""
+    cache = home / "plugins" / "cache"
+    installed, remote = set(), []
     try:
-        listed = subprocess.Popen([CODEX, "plugin", "list", "--json", *override], stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, env={**os.environ, **env}, stdin=subprocess.DEVNULL)
-        try:
-            stdout, _ = listed.communicate(timeout=CODEX_LIST_NOTICE)
-        except subprocess.TimeoutExpired:
-            print("rig: waiting on `codex plugin list`, which can take a minute fetching your account's plugins",
-                  file=sys.stderr, flush=True)
-            try:
-                stdout, _ = listed.communicate(timeout=CODEX_LIST_LIMIT - CODEX_LIST_NOTICE)
-            except subprocess.TimeoutExpired:
-                listed.kill()
-                listed.communicate()
-                raise
-        listing = json.loads(stdout)
-        installed = [p for p in listing.get("installed", []) if p.get("installed", True)]
-        remote = [p for p in installed if (p.get("source") or {}).get("source") == "remote"]
-        return {"installed": [p for p in installed if p not in remote], "remote": remote,
-                "available": listing.get("available", [])}
+        markets = sorted(cache.iterdir())
     except FileNotFoundError:
-        fail(f"{CODEX} is not on PATH.")
-    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError) as error:
-        fail(f"`codex plugin list --json` didn't list Codex's plugins ({error}); launch stopped.")
+        return installed, remote
+    for market in markets:
+        if market.name == CODEX_PINS or market.name.startswith(".") or not market.is_dir():
+            continue
+        for plugin in sorted(market.iterdir()):
+            if not plugin.is_dir() or plugin.name.startswith("."):
+                continue
+            if not any(manifest.is_file() and not manifest.is_symlink()
+                       for version in plugin.iterdir() if version.is_dir() and not version.is_symlink()
+                       for manifest in (version / folder / "plugin.json" for folder in MANIFESTS)):
+                continue
+            if market.name == "openai-curated-remote" or (plugin / ".codex-remote-plugin-install.json").is_file():
+                remote.append(plugin.name)
+            else:
+                installed.add(f"{plugin.name}@{market.name}")
+    return installed, remote
 
 
 def codex_override(states: dict[str, bool]) -> list[str]:
@@ -1137,30 +1427,37 @@ def drop_modules(hooks_file: Path) -> None:
         hooks_file.write_text(json.dumps(hooks, indent=2) + "\n")
 
 
-def codex_states(installed: list[dict], names: set[str], pinned: set[str]) -> dict[str, bool]:
-    """CODEX-03: each plugin Codex has installed, on where it has a launch plugin's name and no loaded pin stands in
-    for it, else off; and each loaded pin on, under `rig-pins`."""
-    states = {p["pluginId"]: p["name"] in names and p["name"] not in pinned for p in installed}
-    states.update({f"{name}@{CODEX_PINS}": True for name in sorted(pinned)})
-    return states
+def codex_missing(ids: list[str], have: set[str], user: Path) -> list[str]:
+    """CODEX-05: name a missing plugin by its locally known marketplace, else by its rig ID."""
+    missing = [plugin_id for plugin_id in ids if plugin_id.split("@")[0] not in have]
+    if not missing:
+        return []
+    offered: dict[str, list[str]] = {}
+    catalogs = user / ".tmp" / "marketplaces"
+    for root in [user / ".tmp" / "plugins", *sorted(catalogs.glob("*"))]:
+        for subdir in (".agents/plugins", ".claude-plugin"):
+            manifest = root / subdir / "marketplace.json"
+            try:
+                market = json.loads(manifest.read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(market, dict) or not isinstance(market.get("name"), str):
+                continue
+            entries = market.get("plugins")
+            if not isinstance(entries, list):
+                continue
+            for plugin in entries:
+                if isinstance(plugin, dict) and isinstance(name := plugin.get("name"), str):
+                    offered.setdefault(name, []).append(f"{name}@{market['name']}")
+            break
+    suggestions = []
+    for plugin_id in missing:
+        matches = offered.get(plugin_id.split("@")[0], [])
+        suggestions.append(matches[0] if matches and plugin_id not in matches else plugin_id)
+    return suggestions
 
 
-def codex_missing(ids: list[str], listing: dict, pinned: set[str]) -> list[str]:
-    """CODEX-05: each launch plugin Codex hasn't installed and no loaded pin stands in for, as `codex plugin add`
-    would take it: as a Codex marketplace offers it, else as the rig names it."""
-    have = {p["name"] for p in listing["installed"]} | pinned
-    offered = {p.get("name"): p["pluginId"] for p in listing["available"] if p.get("pluginId")}
-    return [offered.get(plugin_id.split("@")[0], plugin_id) for plugin_id in ids if plugin_id.split("@")[0] not in have]
-
-
-def codex_disagrees(env: dict[str, str], override: list[str], states: dict[str, bool]) -> list[str]:
-    """CODEX-04: the installed plugins that Codex, given the override, reports on or off otherwise than asked."""
-    reported = {p["pluginId"]: bool(p.get("enabled")) for p in codex_listing(env, override)["installed"]}
-    return [f"{plugin_id} ({'on' if reported[plugin_id] else 'off'})" for plugin_id, on in states.items()
-            if plugin_id in reported and reported[plugin_id] != on]
-
-
-def run_codex(args: list[str], ids: list[str], loaded: list[dict], notice: dict[str, str]) -> int:
+def run_codex(args: list[str], ids: list[str], loaded: list[dict], notice: dict[str, str], runner=run_claude) -> int:
     """CODEX-01..06: run Codex with a Codex home of its own holding the launch's pins, and an override that enables
     the launch's plugins and no others; carry what the session wrote back to the user's Codex home, and return
     Codex's exit status."""
@@ -1168,8 +1465,13 @@ def run_codex(args: list[str], ids: list[str], loaded: list[dict], notice: dict[
     user = codex_home()
     names = {plugin_id.split("@")[0] for plugin_id in ids}
     pinned = {pin["plugin"] for pin in loaded}
-    listing = codex_listing({"CODEX_HOME": str(user)})
-    states = codex_states(listing["installed"], names, pinned)
+    try:
+        installed, remote = codex_installs(user)
+    except OSError as error:
+        fail(f"can't read Codex's local plugin cache: {error}")
+    enabled = names - pinned
+    states = {plugin_id: plugin_id.split("@")[0] in enabled for plugin_id in sorted(installed)}
+    states.update({f"{name}@{CODEX_PINS}": True for name in sorted(pinned)})
     override = codex_override(states)
     home, lock = tool_slot()
     if home.exists():
@@ -1179,18 +1481,13 @@ def run_codex(args: list[str], ids: list[str], loaded: list[dict], notice: dict[
         env["CODEX_SQLITE_HOME"] = str(user)
     try:
         build_codex_home(home, user, loaded)
-        missing = codex_missing(ids, listing, pinned)
+        missing = codex_missing(ids, {p.split("@")[0] for p in installed} | pinned, user)
         if missing:
             print(f"not installed in Codex, so not loaded: {', '.join(missing)}; "
                   f"`codex plugin add <plugin>` installs one", file=sys.stderr)
-        if listing["remote"]:
-            print(f"left to Codex, which takes no override for its remote plugins: "
-                  f"{', '.join(p['name'] for p in listing['remote'])}", file=sys.stderr)
-        disagree = codex_disagrees(env, override, states)
-        if disagree:
-            fail(f"Codex didn't take the plugin settings rig passed as `-c plugins={{…}}`, reporting "
-                 f"{', '.join(disagree)}; launch stopped. Codex may have renamed the setting.")
-        return run_claude([*override, *args], {**env, **notice})
+        if remote:
+            print(f"left to Codex, which takes no override for its remote plugins: {', '.join(remote)}", file=sys.stderr)
+        return runner([*override, *args], {**env, **notice})
     finally:
         try:
             carry_entries(home, user, {"plugins"})
@@ -1277,9 +1574,24 @@ def take_option(args: list[str], flag: str) -> tuple[str | None, list[str]]:
     return (args[at + 1] if at + 1 < len(args) else ""), args[:at] + args[at + 2:]
 
 
+def refuse_unlaunched(selected: list[str], session: str) -> None:
+    """SWITCH-03, SWITCH-07: this process has no switch file, so it can't relaunch the session. The command it
+    names is the tool's: `grok use` from a Grok Build session, `rig use` otherwise."""
+    rigs = " ".join(selected) or BASE
+    if os.environ.get(TOOL_ENV) == GROK:
+        which, how = "Grok Build", f"grok use {rigs} --resume {session}"
+    else:
+        which, how = "Claude Code", f"rig use {rigs} --resume {session}"
+    fail(f"this session wasn't launched by rig at a terminal, so rig can't relaunch it. Exit {which}, "
+         f"then run: {how}")
+
+
 def cmd_switch(args: list[str]) -> int:
-    """SWITCH-01, SWITCH-03..05: what the switch pane draws (--state), or record the rigs, and with --picks the
-    plugins and pins, a session switches to once Claude Code exits."""
+    """SWITCH-01, SWITCH-03..05, SWITCH-07, SWITCH-09: what the switch pane draws (--state), or record the rigs,
+    and with --picks the plugins and pins, a session switches to once it exits. --pick records a bare /rig, so the
+    Grok Build parent opens the picker after Grok quits."""
+    if not args and os.environ.get("RIG_CODEX_PICKER_REQUEST"):
+        return subprocess.call([sys.executable, str(PKG_ROOT / ".codex-plugin/skills/switch/scripts/request.py")])
     config = load_config()
     state, args = take_flag(args, "--state")
     if state:
@@ -1287,6 +1599,17 @@ def cmd_switch(args: list[str]) -> int:
         return 0
     session, args = take_option(args, "--session")
     raw, args = take_option(args, "--picks")
+    pick, args = take_flag(args, "--pick")
+    if pick:
+        if not session or args or raw is not None:
+            fail("switch --pick takes only the session id: rig switch --pick --session <id>")
+        current = selection((os.environ.get(CURRENT_RIG_ENV) or "").split())
+        request = os.environ.get(SWITCH_ENV)
+        if not request:
+            refuse_unlaunched(current, session)
+        write_yaml(Path(request), {"session": session, "pick": True})
+        print(f"{PROG}: choosing rigs for this conversation.")
+        return 0
     if not session or (raw is None) == (not args):
         fail("switch takes the rigs, or the pane's --picks, and the session id: "
              "rig switch <rig>... --session <id>, rig switch --picks <json> --session <id>")
@@ -1310,8 +1633,7 @@ def cmd_switch(args: list[str]) -> int:
     to = label(selected, *picked(picks))
     request = os.environ.get(SWITCH_ENV)
     if not request:
-        fail(f"this session wasn't launched by rig at a terminal, so rig can't relaunch it. Exit Claude Code, "
-             f"then run: rig use {' '.join(selected) or BASE} --resume {session}")
+        refuse_unlaunched(selected, session)
     current = selection((os.environ.get(CURRENT_RIG_ENV) or "").split())
     now = session_picks() or {}
     if selected == current and (picks is None or picks == {"added": now.get("added", []),
@@ -1786,7 +2108,7 @@ def invocation() -> str:
 
 def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[dict], initial: Plan, sandbox: bool,
                title: str = f"{PROG} --select", notice: str = "", focus: str | None = None, warn: bool = False,
-               tools: list[str] | None = None, tool: str | None = None, detected: bool = False):
+               tools: list[str] | None = None, tool: str | None = None, detected: bool = False, chosen_pins: dict | None = None):
     """LAUNCH-07..11: pick the rigs on the graph `rig list --graph` prints, `full` among them. One cursor sits
     on a rig's name or a plugin's row, and space, enter, or a click toggles what it's on: a rig (`full` alone)
     or a plugin, a pinned one opening its pin. p pins a plugin (PIN-17), e opens the rig editor, and g or the 🚀 goes. The title names the mode, `rig select`, over the command line that opened it.
@@ -2176,7 +2498,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             super().__init__()
             use_theme(self)
             self.current = initial
-            self.pin_choices: dict[str, bool] = {}
+            self.pin_choices: dict[str, bool] = {path: bool(load) for path, load in (chosen_pins or {}).items()}
             self.tool = tool
 
         def compose(self) -> ComposeResult:
@@ -3478,17 +3800,69 @@ def cmd_install_cli(args: list[str]) -> int:
 
 
 def cmd_launched(args: list[str]) -> int:
-    """LAUNCH-18: in Grok Build and Codex, where the /rig mod doesn't run, what the launch loaded and each live
-    checkout it loads, as the SessionStart hook's systemMessage. A Claude Code launch leaves it to the mod's toasts."""
-    launched = os.environ.get(LAUNCHED_ENV)
-    if not launched or os.environ.get(TOOL_ENV) in (None, "", CLAUDE):
+    """LAUNCH-18, SWITCH-08: in Grok Build and Codex, where the /rig mod doesn't run, what the launch loaded, or
+    what a switch resumed onto, and each live checkout it loads, as the SessionStart hook's systemMessage.
+    A Claude Code launch leaves it to the mod's toasts."""
+    tool = os.environ.get(TOOL_ENV)
+    if tool in (None, "", CLAUDE):
+        return 0
+    switched = os.environ.get(SWITCHED_ENV) or ""
+    launched = os.environ.get(LAUNCHED_ENV) or ""
+    if not switched and not launched:
         return 0
     live = (os.environ.get(LIVE_ENV) or "").split()
-    print(json.dumps({"systemMessage": "\n".join([
-        f"rig: launched {launched}",
+    head = f"rig: switched to {switched}" if switched else f"rig: launched {launched}"
+    message = "\n".join([
+        head,
         *(f"❗ {plugin}: loading the checkout you're in or above, so the session runs on the files it edits"
-          for plugin in live)])}))
+          for plugin in live)])
+    output = {"systemMessage": message}
+    if tool == CODEX:
+        output["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": message}
+    print(json.dumps(output))
     return 0
+
+
+def cmd_grok_prompt(args: list[str]) -> int:
+    """SWITCH-07, SWITCH-09: the UserPromptSubmit hook. In a Grok Build session, /rig records a switch and blocks
+    the prompt, so the model never sees it. Any other prompt, and any session that isn't Grok Build, is left alone."""
+    if args:
+        fail("grok-prompt reads the hook event on stdin.")
+    if os.environ.get(TOOL_ENV) != GROK:
+        return 0
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except json.JSONDecodeError:
+        return 0
+    if not isinstance(event, dict):
+        return 0
+    named = grok_rig_prompt(str(event.get("prompt") or ""))
+    if named is None:
+        return 0
+    session = str(event.get("sessionId") or event.get("session_id") or "")
+    if not session:
+        print(json.dumps({"decision": "block", "reason": f"{PROG}: /rig didn't get a session id, so it can't resume this conversation."}))
+        return 0
+    import contextlib
+    import io
+    buffer = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buffer):
+            cmd_switch((["--pick"] if named == "" else named.split()) + ["--session", session])
+    except SystemExit as exc:
+        reason = exc.code if isinstance(exc.code, str) else f"{PROG}: the switch failed ({exc.code})"
+    else:
+        reason = buffer.getvalue().strip()
+    print(json.dumps({"decision": "block", "reason": reason}))
+    return 0
+
+
+def grok_rig_prompt(prompt: str) -> str | None:
+    """The text after `/rig` (or `/rig:rig`), "" when it names no rig, or None when the prompt is not that command."""
+    match = re.fullmatch(r"/rig(?::rig)?(?:\s+(\S(?:.*\S)?))?", prompt.strip())
+    if not match:
+        return None
+    return match.group(1) or ""
 
 
 def wrapper_target() -> Path | None:
@@ -3877,8 +4251,9 @@ COMMANDS = {
     "freshness": cmd_freshness,
     "launched": cmd_launched,
     "switch": cmd_switch,
+    "grok-prompt": cmd_grok_prompt,
 }
-UNCOMPLETED_COMMANDS = {"completions", "complete", "freshness", "launched", "switch"}
+UNCOMPLETED_COMMANDS = {"completions", "complete", "freshness", "launched", "switch", "grok-prompt"}
 CLAUDE_SUBCOMMANDS_TAKEN = {"plugin": ("pin", "unpin"), "plugins": ("pin", "unpin")}
 
 
