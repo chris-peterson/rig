@@ -7,7 +7,7 @@ picker, and pins, with the differences below.
 | Tool | Launch | Tested with |
 | --- | --- | --- |
 | Claude Code | `claude`, or `rig claude` | Claude Code 2.1.329 |
-| Grok Build | `grok`, or `rig grok` | grok 1.0.92 |
+| Grok Build | `grok`, or `rig grok` | grok 1.0.100 |
 | Codex | `codex`, or `rig codex` | Codex 0.172.0 |
 
 Each launch runs one tool. Your rigs, `~/.rig/rigs.yml`, and your pins are the
@@ -25,7 +25,8 @@ PATH:
   tab alone, marked `detected`.
 - **More than one**: the picker opens, even for a launch with arguments such as
   `rig use web`, with a tab for each tool across the top. `t` moves to the next
-  tab, or click one; the tab you launched with last starts selected.
+  tab, or click one. The first tool found starts selected, in the order Claude
+  Code, Codex, Grok Build.
 - **None**: rig stops, naming the commands it looked for.
 
 ![The picker with a tab for each tool on PATH](resources/picker-tools.svg)
@@ -46,7 +47,7 @@ does.
 | The `--select` picker and `rig setup` | ✓ | ✓ | ✓ |
 | Pins | ✓ | ✓ | ✓, copied at each launch |
 | Installs a missing rig plugin at launch | ✓ | ✓, through Claude Code | names the `codex plugin add` |
-| `/rig` switching mid-session | ✓ | – | – |
+| `/rig` switching mid-session | ✓, in the session | ✓, quit, then it resumes | – |
 | Plugins from the tool's own marketplaces | ✓ | – | ✓ |
 
 ## Grok Build
@@ -107,10 +108,16 @@ into `~/.grok`. If your `config.toml` changed while the session ran, rig leaves
 it alone and saves the session's settings beside it as
 `config.toml.rig-<number>`, naming both.
 
+**Switching rigs.** `/rig` in a session rig launched at a terminal opens the
+picker over the session, set to the rigs it loads. Confirming ends Grok and
+resumes the conversation on that pick; cancelling leaves the session up.
+`/rig web` (or any rigs) ends the session on its own and resumes it on those
+rigs. The resumed conversation does not keep the hook notice that held the
+command back. A session rig did not launch says so and names
+`grok use <rig>... --resume <id>`.
+
 **What doesn't apply to grok:**
 
-- `/rig` mid-session switching runs on Claude Code's own extension points.
-  To change rigs in grok, exit and relaunch: `grok use infra --resume <id>`.
 - rig doesn't touch Claude Code's settings for a grok launch: the plugins
   `~/.claude/settings.json` enables stay as they are.
 - `--sandbox` is grok's own option, `--sandbox <profile>`, and passes to grok
@@ -146,11 +153,10 @@ not installed in Codex, so not loaded: tack@acme; `codex plugin add <plugin>` in
 left to Codex, which takes no override for its remote plugins: pages, sites
 ```
 
-Codex's remote plugins, the ones that come with your OpenAI account, take no
-override, so they stay as Codex has them. If Codex ever stops taking the
-override, rig stops the launch and says so, rather than start a session with
-the wrong plugins. Codex's plugin listing fetches your account's plugins, and
-can take a minute; rig says when it's waiting on it.
+Rig reads installed plugin manifests from the local Codex cache on each launch
+and switch. Account-managed plugins stay under Codex’s control. Rig starts
+Codex as soon as the local pins and settings are ready. You can still run
+`codex plugin list` yourself to query the marketplaces.
 
 **Each launch has a Codex home of its own.** Codex loads plugins only from
 `~/.codex/plugins/cache`, and has no flag like Claude Code's `--plugin-dir`. So

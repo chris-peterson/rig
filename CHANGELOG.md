@@ -6,9 +6,15 @@
   loading the checkout you're in or above: in Claude Code with a toast, as a
   `/rig` switch's relaunch does, and in Grok Build and Codex with a message from
   rig's startup hook. Codex shows it with the first reply.
-- The picker's outline takes the color of the tool it launches: Claude's clay,
-  Grok's white, or OpenAI's green for Codex, changing as you move between the
-  tool tabs.
+- The picker takes the color of the tool it launches: Claude's clay, Grok's
+  white, or Codex's periwinkle, on its outline, the graph's box, the tab's
+  underline, and the launch item, which now names the tool. With more than one
+  tool to choose, the tabs hold the focus when the picker opens: left and right
+  (or tab and shift+tab) choose the tool, and down, enter, or space move on to
+  the rigs.
+- With more than one tool on PATH, `rig` now offers them in the order Claude
+  Code, Codex, Grok Build, and the picker always starts on the first one found
+  rather than the tool you launched last.
 - The docs site has a [Colors](https://chris-peterson.github.io/rig/#/colors)
   page showing rig's palette and each tool's color, generated from
   `theme.yml`, which now holds every color rig draws.

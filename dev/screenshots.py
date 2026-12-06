@@ -72,7 +72,7 @@ async def main() -> None:
         os.environ["TEXTUAL_ANIMATIONS"] = "none"
         rig = load_rig()
         await picker(rig, "picker", ["web"], ["right", "space"])
-        await picker(rig, "picker-tools", ["web"], [], tools=["claude", "grok", "codex"], tool="codex")
+        await picker(rig, "picker-tools", ["web"], [], tools=["claude", "codex", "grok"], tool="claude")
         await editor(rig, "setup", ["down", "down"])
 
 

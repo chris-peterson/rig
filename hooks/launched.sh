@@ -3,5 +3,5 @@
 # Claude Code the /rig mod shows it as a toast, so `rig launched` stays quiet there.
 set -euo pipefail
 
-[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -n "${RIG_LAUNCHED:-}" ] || exit 0
+[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -n "${RIG_LAUNCHED:-}${RIG_SWITCHED:-}" ] || exit 0
 exec python3 "$CLAUDE_PLUGIN_ROOT/scripts/rig" launched

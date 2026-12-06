@@ -527,7 +527,8 @@ When a session rig launched starts, other than by a switch's relaunch, the
 system shall name what the session launched, and warn about each pin it loads
 whose checkout the session runs in or above that the session runs on the files
 it edits: in Claude Code with a toast for each, and in Grok Build and Codex
-with a message from rig's `SessionStart` hook.
+with a message from rig's `SessionStart` hook. In Codex the hook shall also
+supply that message as context for the assistant's first reply.
 
 > Rationale: each tool's screen replaces the summary rig prints before it
 > starts. Grok Build and Codex have no toast a plugin can show, so they get the
@@ -538,7 +539,7 @@ with a message from rig's `SessionStart` hook.
 > copies it.
 
 ### `SWITCH`
-Switching rigs mid-session, in Claude Code
+Switching rigs mid-session, in Claude Code and Grok Build
 
 #### `SWITCH-01`
 When the user runs `/rig <rig>...` in a session rig launched at a
@@ -586,6 +587,37 @@ launch before it passed through, each with its values as `claude --help` says
 it takes them, leaving out the prompt, anything after `--`, and the options that
 pick or start a conversation.
 
+#### `SWITCH-07`
+When the user runs `/rig <rig>...` in a Grok Build session rig launched at a
+terminal, the system shall record the switch and end that session, without
+giving the prompt to the model, so the conversation relaunches with those rigs.
+If the rigs named are the ones the session runs, then the system shall say so
+and keep the session without relaunching it. If that session was not launched
+by rig at a terminal, then the system shall refuse, naming `grok use` with
+those rigs and the session. Outside a Grok Build session the system shall leave
+the prompt alone.
+
+#### `SWITCH-08`
+When Grok Build exits after a recorded switch, the system shall launch the
+named rigs resuming the same conversation, rebuilding that launch's grok home,
+with the options the launch before it passed through, each with its values as
+`grok --help` says it takes them, leaving out the prompt, anything after `--`,
+and the options that pick or start a conversation: with the plugins and pins
+chosen where the switch recorded them, without asking again, or, for a switch
+that names rigs, offering pins as any launch does. Cancelling that offer shall
+resume the rigs already in use. The resumed conversation shall open with no new
+turn, and a message naming what the session switched to. It shall not show the
+hook block that kept the command from the model.
+
+#### `SWITCH-09`
+When the user runs `/rig` naming no rig in a Grok Build session rig launched
+at a terminal, the system shall open the picker set to the rigs, plugins, and
+pins the session loads, without giving the prompt to the model. Confirming
+shall end the session and launch that pick resuming the same conversation.
+Cancelling shall keep the session. When the session has already exited with
+that request recorded, confirming resumes the pick and cancelling resumes the
+rigs already in use.
+
 ### `TOOL`
 The tool a launch starts
 
@@ -624,15 +656,14 @@ other shell function defines `codex`, make `codex` run `rig codex`.
 
 #### `TOOL-06`
 When a launch runs as `rig`, the system shall offer each tool it launches that
-is on PATH, in the order Claude Code, Grok Build, Codex, launching the one it
+is on PATH, in the order Claude Code, Codex, Grok Build, launching the one it
 offers without asking where it offers only one; where none is on PATH, it shall
 refuse the launch, naming the three commands it looks for.
 
 #### `TOOL-07`
 When an interactive launch as `rig` offers more than one tool, the system shall
 open the picker so the user chooses the tool, whatever the launch's arguments,
-with the tab of the tool rig launched last selected, else the first tool it
-offers.
+with the tab of the first tool it offers selected.
 
 > Rationale: a launch as `rig` doesn't say which tool it wants, so rig shouldn't
 > assume one; a launch through `claude`, `grok`, or `codex` already did.
@@ -647,9 +678,14 @@ The picker shall show a tab for each tool the launch offers above the graph,
 the chosen tool's tab selected, choosing a tool on `t`, which moves to the next
 tab and wraps, or a click on its tab; where the launch names its tool or offers
 only one, it shall show that tool's tab alone and read-only, marked `detected`
-when rig found it on PATH. The picker's outline shall take the chosen tool's
-brand color, as `theme.yml` names it. While Claude Code's tab is selected, the picker shall show the
-launch's sandbox state under the graph.
+when rig found it on PATH. Where it offers more than one, the tabs shall hold
+the focus when the picker opens, left and right or tab and shift+tab choosing
+the tool, down, enter, or space moving the focus to the graph, and up from the
+rig names moving it back. The picker's outline, the graph's box, the selected
+tab's underline, and the launch item shall take the chosen tool's brand color,
+as `theme.yml` names it, and the launch item shall name the tool. While Claude
+Code's tab is selected, the picker shall show the launch's sandbox state under
+the graph.
 
 #### `TOOL-10`
 If the first argument of a launch as `rig` is a command the `--help` of more
@@ -792,8 +828,8 @@ When a launch starts Codex, the system shall pass it a `-c plugins={…}` overri
 that enables each plugin Codex has installed from a marketplace whose name is
 one of the launch's plugins, turns off each other one, and enables each pin the
 launch loads in place of its installed copies, leaving the user's `config.toml`
-unchanged. The system shall name each remote plugin Codex reports installed,
-which the override doesn't reach, as left to Codex.
+unchanged. The system shall name each account-managed plugin in Codex's local cache
+as left to Codex.
 
 > Rationale: rig matches a rig's plugins to Codex's installs by name, as it does
 > for Grok Build, since a plugin can be installed from a different marketplace
@@ -804,14 +840,11 @@ which the override doesn't reach, as left to Codex.
 > session no skills of their own (checked against Codex 0.172.0, 2026-11-30).
 
 #### `CODEX-04`
-If `codex plugin list --json` in the launch's Codex home, given the launch's
-override, doesn't report each plugin the override names enabled or off as the
-launch asked, then the system shall stop the launch before Codex starts, naming each
-plugin it reports otherwise; where that listing fails or can't be read, it
-shall stop the launch, saying so.
-
-> Rationale: should Codex rename the setting, the override would be ignored
-> without a word, and the session would run with the wrong plugins.
+The system shall identify installed plugins from version directories in
+Codex’s local plugin cache that contain a Codex or Claude plugin manifest.
+It shall ignore incomplete entries and symlinked versions or manifests.
+An absent cache shall allow a first launch with pins. An unreadable cache
+shall stop the launch and report the error.
 
 #### `CODEX-05`
 If one of a launch's plugins is neither installed in Codex nor a pin the launch
@@ -834,14 +867,27 @@ While a launch starts Codex, the system shall leave Claude Code's settings
 files unchanged and set no Claude Code environment variable.
 
 #### `CODEX-09`
-While a launch waits on `codex plugin list --json` for more than two seconds,
-the system shall say it's waiting on that listing; where the listing hasn't
-finished after five minutes, it fails as CODEX-04 says.
+A launch or switch shall determine plugin settings from local files and start
+the Codex client without running `codex plugin list` or waiting for an account
+marketplace lookup. An explicit plugin-list command shall still pass through.
 
-> Rationale: the listing fetches the remote plugins that come with the user's
-> account. On Codex 0.172.0 one call took 85 seconds where repeat calls took
-> under one (2026-12-01); a 60-second limit stopped that launch after showing
-> nothing past `tool: Codex`, so it looked hung.
+#### `CODEX-10`
+When a user invokes `$rig:switch` in the local CLI launched by the Codex
+switch prototype with the rig plugin loaded, rig shall open
+its interactive picker on the current rigs, plugins, and pins. Cancelling or
+confirming unchanged picks shall return control to the running client.
+On confirmation of unchanged picks the skill shall say in the conversation
+that the switch was ignored because the session already uses that selection.
+Confirming changed picks shall close that client and resume its exact thread
+with the new selection. On launch and after switching, the prototype shall
+show the active rig in a highlighted row below the Codex composer before the
+user types. It shall stay visible through redraws and resizing until the
+user presses Enter or opens the picker.
+The request shall work with workspace-write sandbox
+permissions and a read-only uv cache. The plugin shall expose this skill
+only to Codex.
+Starting the prototype with `--resume <thread-id>`
+shall open that saved thread with the rigs and pins chosen for this launch.
 
 ### `SHELL`
 Shell integration
