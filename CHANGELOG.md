@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `/rig` switches rigs mid-session in Grok Build as it does in Claude Code:
+  `/rig <rig>...` relaunches with those rigs, and `/rig` on its own opens the
+  picker, then resumes the same conversation on what you pick.
 - A session rig launches now says what it loaded, and warns about each pin
   loading the checkout you're in or above: in Claude Code with a toast, as a
   `/rig` switch's relaunch does, and in Grok Build and Codex with a message from
@@ -25,8 +28,7 @@
   `codex` (or `rig claude`, `rig grok`, `rig codex`) name their tool and launch
   it without asking. `rig` on its own finds the tools on your PATH: with one,
   it launches that one; with more than one, the picker opens with a tab for
-  each, even for `rig use web`, starting on the tool you launched last. `t`
-  moves between the tabs. With no terminal to ask at, `rig -p …` and the like
+  each, even for `rig use web`. `t` moves between the tabs. With no terminal to ask at, `rig -p …` and the like
   stop and name `rig claude`, `rig codex`, and so on; scripts that relied on
   `rig` meaning Claude Code should say `rig claude`.
 - A launch's options narrow the tools on offer: `rig -m gpt-5` offers only the
@@ -48,8 +50,9 @@
   Codex's own installs by name; the launch turns them on and every other plugin
   Codex installed from a marketplace off, for that session only, and leaves
   `~/.codex/config.toml` alone. rig names a rig plugin Codex hasn't installed,
-  with the `codex plugin add` that would add it, and stops the launch if Codex
-  ignores the plugin settings it passes.
+  with the `codex plugin add` that would add it. A launch reads Codex's
+  installed plugins from its local cache, so it never waits on Codex's account
+  plugin lookup.
 - A pin loads in Codex as `<plugin>@rig-pins`: each launch copies the
   checkout's files into a Codex home of its own under `~/.rig/codex/`, so an
   edit reaches the next launch without pinning again. History, sessions,
