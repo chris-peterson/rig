@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - `/rig` switches rigs mid-session in Grok Build as it does in Claude Code:
   `/rig <rig>...` relaunches with those rigs, and `/rig` on its own opens the
