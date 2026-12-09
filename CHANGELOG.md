@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The summary rig prints before a launch says less: no `📌 none` line when
+  nothing is pinned, and no `sandbox: off` line, since off is every launch's
+  default. `sandbox: on` still shows when you pass `--sandbox`.
+- At a terminal, the summary is colored for a glance: the rigs in bold, the
+  rule line and pin notes dimmed, a pin that doesn't load dimmed, warnings
+  (plugins turned off, left off by a project, the auto mode server) in yellow,
+  and `sandbox: on` in green. `NO_COLOR` turns it off.
+
 ## 1.1.0
 
 - `/rig` switches rigs mid-session in Grok Build as it does in Claude Code:

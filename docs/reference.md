@@ -124,3 +124,11 @@ rig: base + web + infra, 12 plugins
 by rule: infra (exists **/*.tf)
 📌 widget  ~/src/acme/widget  (3 days ago)
 ```
+
+It leaves out what every launch starts with: no pin line when nothing is
+pinned, and no sandbox line unless `--sandbox` turned it on (`sandbox: on`). A
+line that changes what the rigs load, such as a plugin a project's settings
+keep off, comes after the pins.
+
+At a terminal, the rigs show in bold, the rule line and each pin's notes
+dimmed, and those changes in yellow. Set `NO_COLOR` to print it plain.

@@ -386,10 +386,37 @@ def default_rigs(config: dict, cwd: Path) -> dict[str, str | None]:
     return found
 
 
+BOLD, DIM, GREEN, YELLOW = "1", "2", "32", "33"
+
+
+def paint(text: str, *codes: str) -> str:
+    """LAUNCH-19: text in the terminal's own colors (SGR codes) when the launch summary goes to a terminal and
+    NO_COLOR isn't set, else as is. Named colors, not theme.yml's, so the summary reads on a light terminal too."""
+    if not text or os.environ.get("NO_COLOR") or not sys.stderr.isatty():
+        return text
+    return f"\033[{';'.join(codes)}m{text}\033[0m"
+
+
+def headline(what: str) -> str:
+    """LAUNCH-02, LAUNCH-19: the summary's first line, `rig: base + web, 9 plugins`, the rigs in bold."""
+    rigs, sep, count = what.rpartition(", ")
+    return f"{paint('rig:', DIM)} {paint(rigs, BOLD)}{sep}{count}" if sep else f"{paint('rig:', DIM)} {paint(what, BOLD)}"
+
+
+def warning_lines(lines: list[str]) -> list[str]:
+    """LAUNCH-19: the summary lines that change what the launch does from what its rigs say, in yellow."""
+    return [paint(line, YELLOW) for line in lines]
+
+
 def describe_rules(reasons: dict[str, str | None], selected: list[str]) -> list[str]:
-    """LAUNCH-02: the line naming the rule that made each of the launch's rigs a default."""
+    """LAUNCH-02, LAUNCH-19: the line naming the rule that made each of the launch's rigs a default, dimmed."""
     by_rule = [f"{name} ({reasons[name]})" for name in selected if reasons.get(name)]
-    return [f"by rule: {', '.join(by_rule)}"] if by_rule else []
+    return [paint(f"by rule: {', '.join(by_rule)}", DIM)] if by_rule else []
+
+
+def describe_sandbox(on: bool) -> list[str]:
+    """LAUNCH-02, LAUNCH-19: the sandbox line, only when it's on, since off is how every launch starts."""
+    return [paint("sandbox: on", GREEN)] if on else []
 
 
 def selection(names: list[str]) -> list[str]:
@@ -790,8 +817,8 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
         sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
         if AGENT != CLAUDE:
             confirm_none(selected, args, allow_cancel)
-            print(f"rig: {NONE}, no plugins", *describe_pins([(pin, False) for pin in read_pins()]),
-                  f"tool: {tool_name()}", sep="\n", file=sys.stderr)
+            print(headline(f"{NONE}, no plugins"), *describe_pins([(pin, False) for pin in read_pins()]),
+                  f"{paint('tool:', DIM)} {paint(tool_name(), BOLD)}", sep="\n", file=sys.stderr)
             return selected, args, {"added": [], "removed": [], "pins": {}, "enabled": [], "ids": [], "loaded": []}
         return selected, stock_args(selected, args, sandbox_flag), {"added": [], "removed": [], "pins": {}}
     cwd = Path.cwd()
@@ -849,8 +876,8 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     if AGENT != CLAUDE:
         alone = {offer.pin["path"] for offer in current.offered if offer.alone}
         skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
-        print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped),
-              f"tool: {tool_name()}", sep="\n", file=sys.stderr)
+        print(headline(summary(current, ', ')), *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped),
+              f"{paint('tool:', DIM)} {paint(tool_name(), BOLD)}", sep="\n", file=sys.stderr)
         names = [p.split("@")[0] for p in plugins] + [pin["plugin"] for pin in loaded]
         return selected, args, {**chose, "enabled": list(dict.fromkeys(names)), "ids": plugins, "loaded": loaded}
     turned_off = [p for p in turn_off_user_plugins() if p not in plugins]
@@ -863,10 +890,9 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     alone = {offer.pin["path"] for offer in current.offered if offer.alone}
     skipped = {offer.pin["path"] for offer in current.offered if offer.skipped}
     auto_mode, launch_env = auto_mode_server_off(loaded, cwd)
-    print(f"rig: {summary(current, ', ')}", *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped), *stray,
-          *describe_project_off(left_off),
-          *auto_mode,
-          f"sandbox: {'on' if sandbox_flag else 'off'}", sep="\n", file=sys.stderr)
+    print(headline(summary(current, ', ')), *describe_rules(reasons, selected), *describe_pins(chosen, cwd, alone, skipped),
+          *warning_lines([*stray, *describe_project_off(left_off), *auto_mode]),
+          *describe_sandbox(sandbox_flag), sep="\n", file=sys.stderr)
     plugin_dirs = [arg for pin in loaded for arg in ("--plugin-dir", pin["path"])]
     settings = overlay(enabled, replaced, known_plugin_ids(cwd), sandbox_flag, current.removed)
     live = [pin["plugin"] for pin in loaded if pinned_here(pin, cwd)]
@@ -894,8 +920,8 @@ def stock_args(selected: list[str], args: list[str], sandbox_flag: bool) -> list
     the user at the terminal confirms it."""
     confirm_none(selected, args)
     cwd = Path.cwd()
-    print(f"rig: {NONE}, no plugins", *describe_pins([(pin, False) for pin in read_pins()]),
-          f"sandbox: {'on' if sandbox_flag else 'off'}", sep="\n", file=sys.stderr)
+    print(headline(f"{NONE}, no plugins"), *describe_pins([(pin, False) for pin in read_pins()]),
+          *describe_sandbox(sandbox_flag), sep="\n", file=sys.stderr)
     settings = {"enabledPlugins": {plugin_id: False for plugin_id in sorted(known_plugin_ids(cwd))},
                 **({"sandbox": SANDBOX_SETTINGS} if sandbox_flag else {})}
     return ["--settings", json.dumps(settings), *args]
@@ -2716,13 +2742,16 @@ def pin_lines(pins: list[tuple[dict, list[str]]]) -> list[str]:
 
 
 def describe_pins(chosen: list[tuple[dict, bool]], cwd: Path | None = None, alone: set[str] = frozenset(), skipped: set[str] = frozenset()) -> list[str]:
-    """LAUNCH-02, PIN-07, PIN-15: the pins on the launch summary, marking the live checkouts the launch runs in
-    and the ones loading because no copy is installed (`alone`, by checkout), and the ones PIN-07 skipped that
-    would otherwise load (`skipped`, by checkout)."""
+    """LAUNCH-02, LAUNCH-19, PIN-07, PIN-15: the pins on the launch summary, and no line when there are none,
+    marking the live checkouts the launch runs in and the ones loading because no copy is installed (`alone`, by
+    checkout), and the ones PIN-07 skipped that would otherwise load (`skipped`, by checkout). A pin that loads
+    dims its parenthesis; one that doesn't dims its whole line."""
     notes = lambda pin, load: ([f"{LIVE} live checkout"] if cwd and pinned_here(pin, cwd) else []) + \
         (["no installed copy"] if pin["path"] in alone else []) if load else \
         ["skipped: launched in or above its checkout" if pin["path"] in skipped else "not loaded"]
-    return pin_lines([(pin, notes(pin, load)) for pin, load in chosen]) or [f"{PIN} none"]
+    lines = pin_lines([(pin, notes(pin, load)) for pin, load in chosen])
+    return [f"{head}  {paint('(' + rest, DIM)}" if load else paint(line, DIM)
+            for line, (_, load) in zip(lines, chosen) for head, _, rest in [line.rpartition("  (")]]
 
 
 def user_settings_file() -> Path:

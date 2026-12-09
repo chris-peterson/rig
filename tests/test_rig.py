@@ -23,6 +23,7 @@ from pathlib import Path
 
 KEYS = {"space": b" ", "tab": b"\t", "enter": b"\r", "escape": b"\x1b", "down": b"\x1b[B", "s": b"s", "q": b"q", "d": b"d", "e": b"e", "x": b"x", "g": b"g", "h": b"h", "l": b"l", "t": b"t"}
 ALT_SCREEN = b"\x1b[?1049h"
+SGR = re.compile(r"\x1b\[[0-9;]*m")  # colors, taken out of a pty's text unless a test asks for them
 
 REPO = Path(__file__).resolve().parent.parent
 RIG = REPO / "scripts" / "rig"
@@ -116,9 +117,9 @@ class RigCase(unittest.TestCase):
                               input=input, stdin=None if input is not None else subprocess.DEVNULL)
 
     def rig_tty(self, *args: str, answers: str = "", keys: list[str] = (), cwd: Path | None = None,
-                script: Path = RIG) -> tuple[int, str]:
+                script: Path = RIG, colors: bool = False) -> tuple[int, str]:
         """Run rig with a terminal on stdin and stderr, typing the answers, or pressing the keys once a
-        full-screen app is drawing; returns (status, terminal text)."""
+        full-screen app is drawing; returns (status, terminal text), its colors taken out unless `colors`."""
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 110, 0, 0))
         proc = subprocess.Popen([sys.executable, str(script), *args], stdin=slave, stderr=slave,
@@ -145,7 +146,8 @@ class RigCase(unittest.TestCase):
                 break
         status = proc.wait(timeout=5)
         os.close(master)
-        return status, output.decode(errors="replace").replace("\r\n", "\n")
+        text = output.decode(errors="replace").replace("\r\n", "\n")
+        return status, text if colors else SGR.sub("", text)
 
     def claude_calls(self) -> list[list[str]]:
         if not self.argv_log.exists():
@@ -1594,10 +1596,22 @@ class Sandbox(RigCase):
         self.assertNotIn("sandbox", overlay)
         self.assertEqual(args, ["-p", "--", "--sandbox"])
 
-    def test_launch_02_sandbox_off_line(self):
+    def test_launch_02_says_nothing_of_no_pins_or_the_sandbox_off(self):
         result = self.rig("-p", "hi")
         self.assertNotIn("sandbox", self.launched()[0])
-        self.assertTrue(result.stderr.endswith("📌 none\nsandbox: off\n"), result.stderr)
+        self.assertEqual(result.stderr, "rig: base, 1 plugin\n")
+
+    def test_launch_19_colors_the_summary_at_a_terminal(self):
+        status, output = self.rig_tty("--sandbox", "-p", "hi", colors=True)
+        self.assertEqual(status, 0, output)
+        self.assertIn("\x1b[2mrig:\x1b[0m \x1b[1mbase\x1b[0m, 1 plugin\n\x1b[32msandbox: on\x1b[0m\n", output)
+
+    def test_launch_19_no_color_keeps_the_summary_plain(self):
+        with unittest.mock.patch.dict(self.env, {"NO_COLOR": "1"}):
+            status, output = self.rig_tty("--sandbox", "-p", "hi", colors=True)
+        self.assertEqual(status, 0, output)
+        self.assertIn("rig: base, 1 plugin\nsandbox: on\n", output)
+        self.assertNotIn("\x1b[", output)
 
 
 GROUPED_SETTINGS = """{

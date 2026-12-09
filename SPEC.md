@@ -423,8 +423,12 @@ unchanged.
 
 #### `LAUNCH-02`
 When a launch starts, the system shall print the rigs, the rule that made each
-rig a default, the pins, and the sandbox state (Claude Code) or the tool's name
-(Grok Build, Codex) before the tool starts.
+rig a default, the pins, if any, and, in Claude Code, the sandbox, if it is on,
+or, in Grok Build and Codex, the tool's name, before the tool starts.
+
+> Rationale: a line that reports a launch's default, no pins or the sandbox
+> off, says nothing the user needs before every launch, and pushes the lines
+> that do up the screen.
 
 #### `LAUNCH-03`
 When the user runs `rig` with arguments that start with an option or a prompt
@@ -537,6 +541,18 @@ supply that message as context for the assistant's first reply.
 > shows it above the first reply (checked against Grok Build 1.0.100 and Codex
 > 0.172.0, 2026-12-02). Codex runs rig's hooks only from a pin, as CODEX-02
 > copies it.
+
+#### `LAUNCH-19`
+Where LAUNCH-02's summary goes to a terminal and `NO_COLOR` is not set, the
+system shall show the rigs in bold, the rule line, a pin's notes, and a pin
+that doesn't load dimmed, the lines that change what the rigs load (plugins
+turned off, left off by a project, the auto mode server) in yellow, and the
+sandbox on in green.
+
+> Rationale: the summary is read at a glance before the tool's screen replaces
+> it, so what the launch loads stands out and why it does recedes. The colors
+> are the terminal's named ones, not theme.yml's, so they read on a light
+> terminal as well as a dark one.
 
 ### `SWITCH`
 Switching rigs mid-session, in Claude Code and Grok Build
