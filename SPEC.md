@@ -313,7 +313,9 @@ checkout.
 
 #### `PIN-06`
 When the user runs `rig pins`, the system shall list the pins, indented one
-space, with when each was pinned.
+space, their checkouts lined up, with when each was pinned, colored at a
+terminal without NO_COLOR green under a day old, yellow under a week, and red
+after, each shading toward the next as the pin ages.
 
 #### `PIN-07`
 When a launch starts inside a pinned checkout or in a folder above it, the

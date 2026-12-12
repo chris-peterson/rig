@@ -25,6 +25,10 @@ rig: base + web, 9 plugins
 📌 widget  ~/src/acme/widget  (3 days ago)
 ```
 
+`rig pins` lists every pin the same way, its ages colored green under a day,
+yellow under a week, and red after, so the one you pinned weeks ago and forgot
+stands out.
+
 ## When a pin loads
 
 A pin follows its plugin: it loads when the launch's rigs include the plugin,

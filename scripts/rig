@@ -389,10 +389,11 @@ def default_rigs(config: dict, cwd: Path) -> dict[str, str | None]:
 BOLD, DIM, GREEN, YELLOW = "1", "2", "32", "33"
 
 
-def paint(text: str, *codes: str) -> str:
+def paint(text: str, *codes: str, out=None) -> str:
     """LAUNCH-19: text in the terminal's own colors (SGR codes) when the launch summary goes to a terminal and
-    NO_COLOR isn't set, else as is. Named colors, not theme.yml's, so the summary reads on a light terminal too."""
-    if not text or os.environ.get("NO_COLOR") or not sys.stderr.isatty():
+    NO_COLOR isn't set, else as is. Named colors, not theme.yml's, so the summary reads on a light terminal too.
+    `out` is the stream the text goes to, stderr unless named."""
+    if not text or os.environ.get("NO_COLOR") or not (out or sys.stderr).isatty():
         return text
     return f"\033[{';'.join(codes)}m{text}\033[0m"
 
@@ -1811,6 +1812,30 @@ AGE_UNITS = (("year", 365 * 86400), ("month", 30 * 86400), ("week", 7 * 86400),
              ("day", 86400), ("hour", 3600), ("minute", 60))
 
 
+def freshness(fresh: float) -> str:
+    """PIN-06: the SGR code for a truecolor from red (0) through yellow to green (1), by hue, so the middle isn't
+    the muddy brown a straight blend of red and green gives."""
+    import colorsys
+    return "38;2;" + ";".join(str(round(c * 255)) for c in colorsys.hsv_to_rgb(fresh / 3, 0.7, 0.9))
+
+
+# PIN-06: the age bands, each (up to, in seconds; freshness at its start; at its end): green under a day, yellow
+# under a week, red after, each drifting a little toward the next band's color, the red one until four weeks.
+AGE_BANDS = ((86400, 1, 0.85), (7 * 86400, 0.5, 0.35), (28 * 86400, 0.12, 0))
+
+
+def age_color(pinned_at: str, now=None) -> str:
+    """PIN-06: the color for a pin's age: its band's color, moved toward the next band's by how far into it the pin is."""
+    from datetime import datetime, timezone
+    seconds = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(pinned_at)).total_seconds()
+    start = 0
+    for end, first, last in AGE_BANDS:
+        if seconds < end:
+            return freshness(first + (last - first) * max(seconds - start, 0) / (end - start))
+        start = end
+    return freshness(AGE_BANDS[-1][2])
+
+
 def age(pinned_at: str) -> str:
     """How long ago, in the largest whole unit: "3 days ago"."""
     from datetime import datetime, timezone
@@ -1945,7 +1970,8 @@ def show_pins() -> int:
     if not pins:
         print("No plugins pinned.")
         return 0
-    for line in pin_lines([(pin, [] if Path(pin["path"]).is_dir() else ["missing"]) for pin in pins]):
+    paint_age = lambda pin: paint(age(pin["pinned_at"]), age_color(pin["pinned_at"]), out=sys.stdout)
+    for line in pin_lines([(pin, [] if Path(pin["path"]).is_dir() else ["missing"]) for pin in pins], paint_age):
         print(f" {line}")
     return 0
 
@@ -2338,21 +2364,30 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
         def compose(self) -> ComposeResult:
             pin = self.offer.pin
+            buttons = self.buttons()
+            # A button is its label, a cell of padding and of border on each side, at least 16 wide, and a cell of
+            # margin on each side (#pin-buttons Button); the details wrap to whatever width is left.
+            row = sum(max(cells(label) + 4, 16) + 2 for label, _ in buttons)
             with Vertical(id="dialog") as dialog:
-                dialog.styles.width = max(cells(display(pin["path"])), 40) + 6
+                dialog.styles.width = max(cells(display(pin["path"])), 40, row) + 6
                 with Horizontal(id="pin-head"):
                     yield Static(Text(f"{PIN} {pin['plugin']}", "bold"), id="pin-title")
                     yield Static("✕", id="pin-close")
                 yield Static(self.details(), id="pin-details")
                 with Horizontal(id="pin-buttons"):
-                    yield Button("Unpin", variant="error", id="unpin")
-                    if "@" in self.plugin_id:
-                        loaded = self.plugin_id in self.app.current.sources
-                        yield Button("Leave out" if loaded else "Load", id="toggle")
-                    if not self.offer.locked:
-                        checkout = self.app.load(self.offer)
-                        skip = "Skip for this launch" if self.offer.live else "Skip checkout"
-                        yield Button(skip if checkout else "Load checkout", id="pin-load")
+                    for label, id in buttons:
+                        yield Button(label, variant="error" if id == "unpin" else "default", id=id)
+
+        def buttons(self) -> list[tuple[str, str]]:
+            """Each button's label and id: Unpin, then the plugin's toggle, then the checkout's."""
+            buttons = [("Unpin", "unpin")]
+            if "@" in self.plugin_id:
+                loaded = self.plugin_id in self.app.current.sources
+                buttons.append(("Leave out" if loaded else "Load", "toggle"))
+            if not self.offer.locked:
+                skip = "Skip for this launch" if self.offer.live else "Skip checkout"
+                buttons.append((skip if self.app.load(self.offer) else "Load checkout", "pin-load"))
+            return buttons
 
         def details(self) -> Text:
             app, offer = self.app, self.offer
@@ -2496,11 +2531,14 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         TITLE = "rig"
         LAYOUT = layout
         ENABLE_COMMAND_PALETTE = False
+        SUSPENDED_SCREEN_CLASS = "-suspended"
         BINDINGS = [Binding("g", "launch", "Go", show=False), Binding("shift+enter", "launch", show=False),
                     Binding("q", "cancel", "Cancel"), Binding("escape", "escape", show=False),
                     *([Binding("t", "next_tool", "Tool")] if len(tools) > 1 else [])]
         CSS = f"""
         Screen.picker {{ border: round $border; border-title-align: center; border-title-color: $text; }}
+        /* A dialog's screen shows the toasts as well, so the screen beneath hides its own: Textual draws both. */
+        Screen.-suspended Toast {{ display: none; }}
         {tool_css}
         #tools {{ height: 2; }}
         #tools.alone Tab {{ color: $text; }}
@@ -2734,10 +2772,13 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
     return RigPicker()
 
 
-def pin_lines(pins: list[tuple[dict, list[str]]]) -> list[str]:
-    """PIN-06, PIN-12: one line per pin, `📌 <plugin>  <checkout>  (<age>, <notes>)`, the names lined up."""
+def pin_lines(pins: list[tuple[dict, list[str]]], aged=lambda pin: age(pin["pinned_at"])) -> list[str]:
+    """PIN-06, PIN-12: one line per pin, `📌 <plugin>  <checkout>  (<age>, <notes>)`, the names and the checkouts
+    lined up; `aged` gives a pin's age as the line shows it."""
     width = max((len(pin["plugin"]) for pin, _ in pins), default=0)
-    return [f"{PIN} {pin['plugin'].ljust(width)}  {display(pin['path'])}  ({', '.join([age(pin['pinned_at']), *notes])})"
+    paths = max((cells(display(pin["path"])) for pin, _ in pins), default=0)
+    pad = lambda text: text + " " * (paths - cells(text))
+    return [f"{PIN} {pin['plugin'].ljust(width)}  {pad(display(pin['path']))}  ({', '.join([aged(pin), *notes])})"
             for pin, notes in pins]
 
 
@@ -3551,8 +3592,11 @@ def editor_app(edits: RigEdits):
     class RigEditor(App):
         TITLE = "rig setup"
         ENABLE_COMMAND_PALETTE = False
+        SUSPENDED_SCREEN_CLASS = "-suspended"
         CSS = """
         Editor { border: round $border; border-title-align: center; border-title-color: $text; }
+        /* As in the picker: a dialog shows the toasts, so the screen beneath hides its own. */
+        Screen.-suspended Toast { display: none; }
         #hint { padding: 0 1; color: $text-muted; }
         #rigs { width: 44; height: 1fr; border: round $border-blurred; }
         #plugin-pane { width: 1fr; height: 1fr; }

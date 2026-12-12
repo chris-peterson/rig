@@ -1272,6 +1272,45 @@ class Pins(RigCase):
         self.assertRegex(self.rig("pins").stdout, r"^ 📌 b  ~/src/b  \(just now\)\n$")
         self.assertIn("pins takes no arguments", self.rig("pins", "b").stderr)
 
+    def pinned(self, *ages: tuple[str, str, int]) -> None:
+        """Pins of (name, folder, hours ago), written straight to pins.yml."""
+        from datetime import datetime, timedelta, timezone
+        import yaml
+        now = datetime.now(timezone.utc)
+        (self.home / ".rig" / "pins.yml").write_text(yaml.safe_dump([
+            {"plugin": name, "path": str(self.home / "src" / folder),
+             "pinned_at": (now - timedelta(hours=hours)).isoformat(timespec="seconds")} for name, folder, hours in ages]))
+
+    def test_pin_06_pins_line_up_the_checkouts(self):
+        self.pinned(("anchor", "anchor", 30), ("b", "a-much-longer-folder", 2))
+        lines = self.rig("pins").stdout.splitlines()
+        self.assertEqual(lines, [" 📌 b       ~/src/a-much-longer-folder  (2 hours ago, missing)",
+                                 " 📌 anchor  ~/src/anchor                (1 day ago, missing)"])
+
+    def test_pin_06_ages_are_colored_at_a_terminal(self):
+        self.pinned(("b", "b", 3))
+        status, output = self.rig_tty("pins", colors=True)
+        self.assertEqual(status, 0, output)
+        self.assertRegex(output, r"\(\x1b\[38;2;\d+;\d+;\d+m3 hours ago\x1b\[0m\)")
+
+    def test_pin_06_ages_are_green_under_a_day_yellow_under_a_week_red_after_each_shading_toward_the_next(self):
+        from datetime import datetime, timedelta, timezone
+        rig = load_rig()
+        now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+        color = lambda hours: rig.age_color((now - timedelta(hours=hours)).isoformat(), now)
+        for hours, fresh in ((0, 1), (12, 0.925), (24, 0.5), (24 * 4, 0.425), (24 * 7, 0.12), (24 * 21, 0.04),
+                             (24 * 40, 0)):
+            self.assertEqual(color(hours), rig.freshness(fresh), hours)
+        self.assertEqual(rig.freshness(1), "38;2;69;230;69")
+        self.assertEqual(rig.freshness(0.5), "38;2;230;230;69")
+        self.assertEqual(rig.freshness(0), "38;2;230;69;69")
+
+    def test_pin_06_no_color_keeps_the_ages_plain(self):
+        self.pinned(("b", "b", 0))
+        with unittest.mock.patch.dict(self.env, {"NO_COLOR": "1"}):
+            status, output = self.rig_tty("pins", colors=True)
+        self.assertNotIn("\x1b[", output)
+
     def test_pin_14_bare_pin_and_unpin_take_the_checkout_this_folder_is_in(self):
         inside = self.ckout / "skills" / "deep"
         inside.mkdir(parents=True)
@@ -2545,6 +2584,33 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.press("escape", "g")
         self.assertEqual(app.return_value[0], ["web"])
         self.assertEqual(self.choices(app), {"inrig": True, "here": False, "outside": False})
+
+    async def test_launch_05_a_dialog_over_the_picker_shows_the_notice_once(self):
+        from textual.widgets._toast import Toast
+        app, _ = self.running(confirm=True)
+        async with app.run_test(size=(110, 30), notifications=True) as pilot:
+            await pilot.pause()
+            await pilot.press("enter", "enter")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "PinDialog")
+            shown = lambda screen: [toast.display for toast in screen.query(Toast)]
+            self.assertEqual([shown(screen) for screen in app.screen_stack], [[False], [True]])
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(shown(app.screen), [True])
+
+    async def test_pin_13_the_dialog_is_wide_enough_for_its_buttons(self):
+        app, running = self.running(confirm=True)
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.press("enter", "enter")
+            await pilot.pause()
+            self.assertEqual(type(app.screen).__name__, "PinDialog")
+            inside = app.screen.query_one("#pin-buttons").content_region
+            labels = {button.id: str(button.label) for button in app.screen.query("Button")}
+            self.assertEqual(labels, {"unpin": "Unpin", "toggle": "Leave out", "pin-load": "Load checkout"})
+            for button in app.screen.query("Button"):
+                self.assertEqual(button.region.intersection(inside), button.region, button.id)
 
     async def test_pin_07_ignore_on_the_warning_loads_the_checkout(self):
         app, running = self.running(confirm=True)
