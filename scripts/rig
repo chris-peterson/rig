@@ -1147,10 +1147,14 @@ def relay_grok(args: list[str], env: dict[str, str], request: Path, on_switch) -
             except ValueError:
                 grace = 0.2
             settle = time.monotonic() + grace
+            closed = False
             while time.monotonic() < settle and child.poll() is None and stopping is None:
                 if pump(0.05) is None:
+                    closed = True
                     break
-            if child.poll() is not None or stopping is not None:
+            # Grok's pty closes a moment before the process can be reaped, so a closed pty is an exit: the
+            # parent opens the picker once it's gone, rather than this one over a session that has ended.
+            if closed or child.poll() is not None or stopping is not None:
                 break
             armed = True
             termios.tcsetattr(terminal, termios.TCSANOW, saved)
