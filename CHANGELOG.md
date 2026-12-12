@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - The summary rig prints before a launch says less: no `📌 none` line when
   nothing is pinned, and no `sandbox: off` line, since off is every launch's
