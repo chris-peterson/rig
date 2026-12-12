@@ -15,6 +15,17 @@ describe('switch', () => {
     expect(world.commands).toEqual(['rig'])
   })
 
+  test('SWITCH-01, LAUNCH-18: hearing the start twice registers and toasts once', async ($, on) => {
+    const world = worldOf(on)
+
+    mock.env(on, { RIG_SWITCHED: '', RIG_LAUNCHED: 'base' })
+    await $.session.start(SESSION)
+    await $.session.start(SESSION)
+
+    expect(world.commands).toEqual(['rig'])
+    expect(world.toasts).toEqual(['launched base'])
+  })
+
   test('SWITCH-02: a switch’s relaunch says so in a toast', async ($, on) => {
     const world = worldOf(on)
 

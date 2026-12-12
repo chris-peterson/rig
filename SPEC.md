@@ -743,7 +743,7 @@ those settings in.
 
 #### `CLAUDE-04`
 Where a Claude Code launch passes `--sandbox`, the system shall start Claude Code with the
-sandbox on, running sandboxed commands without a permission prompt, failing if
+sandbox on, running sandboxed commands without a permission prompt outside auto mode (where Claude Code 2.1.345 checks them like any other command), failing if
 the sandbox is unavailable and allowing no unsandboxed commands.
 
 ### `GROK`

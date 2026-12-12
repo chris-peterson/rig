@@ -42,6 +42,8 @@ function openOf(state: Model.State) {
 /** The open pane's model, and the session it switches: one session per process. */
 let pane: PaneModel | null = null
 let sessionId = ''
+// The session `session.start` last ran for: a plugin that loads late can hear the event twice (Claude Code 2.1.334).
+let startedFor: string | null = null
 /** The rig name the cursor last sat on, where k from the first plugin row goes back to. */
 let lastRig: string | null = null
 
@@ -285,8 +287,13 @@ export function register(on: On): void {
   pane = null
   sessionId = ''
   lastRig = null
+  startedFor = null
 
   on('session.start', async ($, e, next) => {
+    const id = await $.session.id()
+    if (startedFor === id) return next(e)
+    startedFor = id
+
     await $.command.register({
       name: COMMAND,
       description: 'Switch this session to other rigs, keeping the conversation',

@@ -4270,8 +4270,8 @@ Grok Build and Codex each get a home of their own for the launch; `--sandbox`
 there is the tool's.
 
   --sandbox                  with a launch: run Bash in Claude Code's sandbox without
-                             prompting, failing if it's unavailable and allowing no
-                             unsandboxed commands
+                             prompting (auto mode still checks each command), failing
+                             if it's unavailable and allowing no unsandboxed commands
   --select                   with a launch: pick the rigs and pins on the graph first,
                              with the arrow keys or hjkl, space, p, or the mouse
   -h, --help, help           show this help
