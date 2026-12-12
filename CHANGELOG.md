@@ -9,6 +9,20 @@
   rule line and pin notes dimmed, a pin that doesn't load dimmed, warnings
   (plugins turned off, left off by a project, the auto mode server) in yellow,
   and `sandbox: on` in green. `NO_COLOR` turns it off.
+- `rig pins` colors each pin's age so a forgotten pin stands out: green under a
+  day, yellow under a week, red after. Checkouts line up in a column there and
+  in the launch summary.
+- The pin dialog fits its buttons, so a third one such as "Load checkout" is no
+  longer cut off at its edge.
+- A dialog over the picker or the rig editor no longer shows the notice beneath
+  it a second time.
+- Cancelling the picker after `/rig` in Grok Build resumes the conversation
+  even when Grok exits as the picker opens; it could end the session instead.
+- A launch no longer shows its toast twice when rig's plugin loads late in
+  Claude Code.
+- `--sandbox` skips the permission prompt for sandboxed commands only outside
+  auto mode: since Claude Code 2.1.345, auto mode checks them like any other
+  command.
 
 ## 1.1.0
 
