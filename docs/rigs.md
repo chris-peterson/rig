@@ -178,7 +178,8 @@ Claude Code started another way (an IDE, the desktop app) starts without them.
   session. The next launch turns it off again in `~/.claude/settings.json` and
   names it; add it to a rig to keep it.
 - Plugins a repo's own `.claude/settings.json` enables load alongside your
-  rigs. A rig plugin the repo's settings turn off stays off, and the launch
+  rigs once they're installed. Since Claude Code 2.1.349, one you haven't
+  installed doesn't load: run `claude plugin install` for it. A rig plugin the repo's settings turn off stays off, and the launch
   summary names it.
 - Claude Code's own subcommands (`claude plugin list`, `claude mcp`) run
   without a rig.
