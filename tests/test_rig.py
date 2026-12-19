@@ -2679,7 +2679,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(colors, [("round", Color.parse("#d97757"))] * 2)
             self.assertEqual(app.query_one("#launch").styles.background, Color.parse("#d97757"))
             self.assertIn("Go Claude Code", app.query_one("#launch").render().plain)
-            for key in ["down", "enter", "space"]:
+            for key in ["down", "j", "enter", "space"]:
                 tabs().focus()
                 await pilot.press(key)
                 await pilot.pause()
@@ -2688,7 +2688,19 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.press("up")
             await pilot.pause()
             self.assertIs(app.focused, tabs())
+            await pilot.press("j", "k")
+            await pilot.pause()
+            self.assertIs(app.focused, tabs())
             await pilot.press("q")
+
+    async def test_launch_10_e_on_the_tool_tabs_leaves_for_the_editor_with_the_tool_chosen(self):
+        app, running = self.running(tools=["claude", "codex", "grok"], tool="claude", detected=True)
+        async with running as pilot:
+            await pilot.pause()
+            self.assertIs(app.focused, app.query_one("#tools"))
+            await pilot.press("right", "e")
+        self.assertEqual(app.return_value[0], "edit")
+        self.assertEqual(app.tool, "codex")
 
     async def test_tool_09_one_tool_leaves_the_focus_on_the_graph(self):
         app, running = self.running(tools=["codex"], tool="codex", detected=True)

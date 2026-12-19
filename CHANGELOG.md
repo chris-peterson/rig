@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- In the picker, `e` opens the rig editor while the tool tabs have the focus
+  too, not only from the graph, and the tool you chose is still chosen when
+  you come back.
+- `j` moves from the tool tabs down to the graph, as `down`, `enter`, and
+  `space` do, and as `k` already moved back up.
+
 ## 1.2.0
 
 - The summary rig prints before a launch says less: no `📌 none` line when

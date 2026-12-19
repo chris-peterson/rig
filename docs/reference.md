@@ -46,8 +46,9 @@ folder, newest first, each with its title.
 | `space`, `enter`, click | toggle what the cursor is on: a rig, or one plugin; on a pinned plugin, open its pin |
 | click in a rig's column | toggle the rig |
 | `p` | pin the plugin on the cursor's row, or open its pin |
-| `e` | open the rig editor, then come back |
+| `e` | open the rig editor, then come back, from the graph or the tool tabs |
 | `t`, click a tab | choose the next tool, when the launch offers more than one |
+| `down`, `j`, `enter`, `space` on the tool tabs | move down to the graph; `up` or `k` from the rigs' names goes back |
 | `g`, `shift+enter`, the 🚀 | launch, or in `/rig`, switch |
 | `q` | cancel |
 | `escape` | close the message on show, else cancel |

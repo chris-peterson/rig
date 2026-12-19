@@ -481,9 +481,9 @@ When the user chooses `full` in the picker, the system shall take away the other
 rigs chosen, and when the user chooses another rig, take away `full`.
 
 #### `LAUNCH-10`
-When the user presses `e` in the picker, the system shall open the rig editor,
-then reopen the picker on the edited rigs, keeping the rigs chosen that still
-exist.
+When the user presses `e` in the picker, on the graph or on the tool tabs, the
+system shall open the rig editor, then reopen the picker on the edited rigs,
+keeping the rigs and the tool chosen that still exist.
 
 #### `LAUNCH-11`
 When the user toggles a plugin with no pin in the picker, or chooses to on a
@@ -698,8 +698,8 @@ tab and wraps, or a click on its tab; where the launch names its tool or offers
 only one, it shall show that tool's tab alone and read-only, marked `detected`
 when rig found it on PATH. Where it offers more than one, the tabs shall hold
 the focus when the picker opens, left and right or tab and shift+tab choosing
-the tool, down, enter, or space moving the focus to the graph, and up from the
-rig names moving it back. The picker's outline, the graph's box, the selected
+the tool, down, `j`, enter, or space moving the focus to the graph, and up or
+`k` from the rig names moving it back. The picker's outline, the graph's box, the selected
 tab's underline, and the launch item shall take the chosen tool's brand color,
 as `theme.yml` names it, and the launch item shall name the tool. While Claude
 Code's tab is selected, the picker shall show the launch's sandbox state under

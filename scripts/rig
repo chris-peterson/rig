@@ -2185,7 +2185,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     Binding("h", "across(-1)", show=False), Binding("l", "across(1)", show=False),
                     Binding("tab", "cycle(1)", show=False), Binding("shift+tab", "cycle(-1)", show=False),
                     Binding("space", "activate", "Toggle"), Binding("enter", "activate", show=False),
-                    Binding("p", "pin", "Pin"), Binding("e", "edit", "Edit rigs")]
+                    Binding("p", "pin", "Pin")]
 
         def __init__(self):
             super().__init__(id="graph")
@@ -2285,10 +2285,6 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             else:
                 self.app.pin_row(layout.rows[self.row])
 
-        def action_edit(self) -> None:
-            current = self.app.current
-            self.app.exit((EDIT, current.selected, current.added, current.removed))
-
         def on_click(self, event) -> None:
             """A click in a rig's column, on its name or any row under it, toggles the rig, the more common
             want; on a plugin's name, a pinned plugin's opens the pin and any other's toggles the plugin. The
@@ -2308,11 +2304,11 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
     class ToolTabs(Tabs):
         """TOOL-09: the tool tabs, which hold the focus first when there's a tool to choose: left and right, tab
-        and shift+tab move across them, and down, enter, or space go down to the graph."""
+        and shift+tab move across them, and down, j, enter, or space go down to the graph."""
 
         BINDINGS = [Binding("tab", "next_tab", show=False), Binding("shift+tab", "previous_tab", show=False),
-                    Binding("down", "choose", "Rigs"), Binding("enter", "choose", show=False),
-                    Binding("space", "choose", show=False)]
+                    Binding("down", "choose", "Rigs"), Binding("j", "choose", show=False),
+                    Binding("enter", "choose", show=False), Binding("space", "choose", show=False)]
 
         def action_choose(self) -> None:
             self.app.query_one(Picker).focus()
@@ -2537,6 +2533,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         ENABLE_COMMAND_PALETTE = False
         SUSPENDED_SCREEN_CLASS = "-suspended"
         BINDINGS = [Binding("g", "launch", "Go", show=False), Binding("shift+enter", "launch", show=False),
+                    Binding("e", "edit", "Edit rigs"),
                     Binding("q", "cancel", "Cancel"), Binding("escape", "escape", show=False),
                     *([Binding("t", "next_tool", "Tool")] if len(tools) > 1 else [])]
         CSS = f"""
@@ -2762,6 +2759,13 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             current = self.current
             self.exit((current.selected, [(offer.pin, self.load(offer)) for offer in current.offered],
                        current.added, current.removed))
+
+        def action_edit(self) -> None:
+            """LAUNCH-10: e leaves for the rig editor from the tool tabs or the graph, the tool chosen kept."""
+            if isinstance(self.screen, (PinDialog, FolderBrowser, LiveWarning)):
+                return
+            current = self.current
+            self.exit((EDIT, current.selected, current.added, current.removed))
 
         def action_cancel(self) -> None:
             self.exit(None)
