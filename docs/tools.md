@@ -76,7 +76,7 @@ of the launch's plugins it loaded, and names the ones it didn't:
 ```text
 rig: base + web, 9 plugins
 tool: Grok Build
-not loaded by grok, which doesn't find it: ClaudeWatch
+not loaded by grok, which doesn't find it: <plugin>
 ```
 
 Check that line before relying on a plugin's hooks, guardrails especially.
