@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- rig has a new icon, a drilling derrick in orange, drawn in the style the
+  other plugins in the marketplace share. The docs site's favicon matches it.
 - In the picker, `e` opens the rig editor while the tool tabs have the focus
   too, not only from the graph, and the tool you chose is still chosen when
   you come back.
