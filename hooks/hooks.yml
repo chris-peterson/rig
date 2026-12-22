@@ -1,4 +1,5 @@
-# Source of record for rig's hooks; shipyard generates hooks.json.
+# Source of record for rig's hooks; shipyard generates hooks.json. Codex reads
+# .codex-plugin/hooks.json instead, written by hand (CODEX-11).
 hooks:
   - event: SessionStart
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/cli-freshness.sh"'
@@ -9,6 +10,26 @@ hooks:
   - event: UserPromptSubmit
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/grok-switch.sh"'
     description: In a Grok Build session rig launched, /rig opens the picker or records a switch, then ends the session so it resumes on the new rigs. Other sessions are left alone.
+  - event: PostToolUse
+    matcher: Bash
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Appends each bridge.ai event a shell command printed to ~/.rig/events.jsonl, for Bridge to read.
+  - event: PostToolUseFailure
+    matcher: Bash
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Does the same for a shell command that failed.
+  - event: UserPromptSubmit
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Picks up the events of background commands, as Claude Code reports one finished.
+  - event: Notification
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Picks up the events of background commands, as Grok Build reports one finished.
+  - event: Stop
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Picks up the events of background commands at the end of a turn.
+  - event: SessionEnd
+    command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
+    description: Appends the bridge.ai events a session's shell commands print, background ones included, to ~/.rig/events.jsonl for Bridge to read.
 modules:
   - path: ./switch.ts
     description: /rig opens the --select picker inside the session, then relaunches the conversation with what you pick.

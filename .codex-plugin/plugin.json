@@ -1,4 +1,5 @@
 {
   "name": "rig",
-  "skills": "./.codex-plugin/skills/"
+  "skills": "./.codex-plugin/skills/",
+  "hooks": "./.codex-plugin/hooks.json"
 }

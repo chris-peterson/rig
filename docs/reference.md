@@ -115,6 +115,22 @@ A rig holds only `plugins` and `rules`. `full` and `none` are reserved names.
 Pins live beside it, in `~/.rig/pins.yml`; change them with `rig pin` and
 `rig unpin`.
 
+## ~/.rig/events.jsonl
+
+Some plugins announce what they did, such as a pull request opened, as a
+`codes.bridgeai.` line in a command's output. In a session that has the rig
+plugin loaded, rig appends each one to this file, a JSON object per line, for
+Bridge to show:
+
+```json
+{"time":"2026-12-22T21:08:57.062Z","tool":"codex","session":"01a2…","cwd":"/Users/me/src/widget","call":"exec-b9e5…","record":"/Users/me/.codex/sessions/…/rollout-….jsonl","key":"codes.bridgeai.anchor/cr.created","body":{"uri":"https://github.com/acme/widget/pull/8"}}
+```
+
+`record` is the session's own transcript. A background command's events arrive
+the next time the session does something, or when the command finishes; in
+Codex, the next time the session does something after it finishes. rig drops
+events after seven days, and only you can read the file.
+
 ## What a launch prints
 
 Before Claude Code starts, rig prints the rigs, how many plugins they load, the
