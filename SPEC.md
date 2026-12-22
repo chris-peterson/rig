@@ -42,6 +42,13 @@ below its category's heading, so every requirement has a linkable anchor
 - **tool tabs**: the row of tools across the top of the picker, one tab for
   each tool the launch offers.
 - **switch**: moving a session to other rigs, carrying its conversation over.
+- **event**: a bridge.ai announcement, one line of a tool call's output that
+  starts with `codes.bridgeai.<plugin>/<entity>.<event>` and carries either
+  nothing more or one space and a JSON object, per the
+  [events spec](https://chris-peterson.github.io/claude-marketplace/spec/events.html).
+- **relay file**: `~/.rig/events.jsonl`, where rig records the events sessions
+  announce, whichever tool they run in, for a reader such as
+  [Bridge](https://github.com/chris-peterson/bridge).
 
 ## Requirements
 
@@ -541,8 +548,7 @@ supply that message as context for the assistant's first reply.
 > hook's message: Grok Build shows it once its welcome card gives way to the
 > conversation, and Codex, which runs `SessionStart` hooks with the first turn,
 > shows it above the first reply (checked against Grok Build 1.0.100 and Codex
-> 0.172.0, 2026-12-02). Codex runs rig's hooks only from a pin, as CODEX-02
-> copies it.
+> 0.172.0, 2026-12-02).
 
 #### `LAUNCH-19`
 Where LAUNCH-02's summary goes to a terminal and `NO_COLOR` is not set, the
@@ -907,6 +913,93 @@ only to Codex.
 Starting the prototype with `--resume <thread-id>`
 shall open that saved thread with the rigs and pins chosen for this launch.
 
+#### `CODEX-11`
+Where rig is installed in Codex, or pinned, Codex shall run rig's hooks, from a
+hooks file of their own that the Codex manifest names.
+
+> Rationale: Codex 0.172.0 refuses `hooks/hooks.json` over Claude Code's mods
+> (`modules`), and with it every hook in the file. CODEX-02 takes them out of a
+> pin's copy, but nothing does for an installed one.
+
+### `RELAY`
+Event relay
+
+#### `RELAY-01`
+When a shell command run by a tool call prints an event, in a session of any
+tool the system supports, the system shall append one record per event to the
+relay file. An event is a line holding only
+`codes.bridgeai.<plugin>/<entity>.<event>`, alone or followed by one space and a
+JSON object.
+
+> Rationale: only shell commands count, since other results repeat events. A
+> subagent's result can quote the events its commands printed, and a file read
+> can quote one from a document.
+
+#### `RELAY-02`
+The system shall write each relay record as one JSON line carrying the time, the
+tool's slug, the session id, the working directory, the tool call's id, the path
+of the session's own record, the event's key, and its body (`{}` for an event
+without one). The path shall be one that lasts after the session, and for a
+Claude Code subagent's call, the subagent's own record.
+
+> Rationale: Codex and Grok Build report the path through the launch's own home
+> (CODEX-01, GROK-01), which rig removes when the session ends. Claude Code
+> reports the parent session's record for a subagent's call.
+
+#### `RELAY-03`
+The system shall take a relay record's tool from the hook's input, and never
+from `RIG_TOOL`.
+
+> Rationale: a Codex or Grok Build started from a session's shell inherits that
+> session's `RIG_TOOL` (seen from Claude Code, 2026-12-22).
+
+#### `RELAY-04`
+When a hook's input holds no `codes.bridgeai.` and names no saved output, and
+its session has no background command being followed, the system's relay hook
+shall exit without parsing it; in Codex, it shall read no more than its session's
+record gained since the last hook. It shall print nothing, give up after five
+seconds, and never fail or block a tool call.
+
+#### `RELAY-05`
+The system shall keep the last seven days of events in the relay file, dropping
+older ones as new ones arrive.
+
+#### `RELAY-06`
+When a shell command runs in the background in Claude Code or Grok Build, the
+system shall relay the events it has printed each time one of the session's
+hooks runs, among them the one that reports the command finished, under the id
+of the call that started it.
+
+> Rationale: the call's own hook runs as the command starts, before it prints
+> anything. Both tools name the file its output goes to.
+
+#### `RELAY-07`
+Where Claude Code or Grok Build cuts a long output short and names the file that
+holds the whole of it, the system shall take the events from that file.
+
+> Rationale: Claude Code names no file for a command that fails, so an event in
+> the part it cuts from a failed command's output (past 10,000 characters) isn't
+> relayed (Claude Code 2.1.356).
+
+#### `RELAY-08`
+In Codex, the system shall take a command's events from its entry in the
+session's record, whichever hook runs next, and from the hook's own output where
+the record doesn't have the call. It shall not relay commands a resumed or
+forked session's record already held when the session started.
+
+> Rationale: Codex gives the hook only what its last poll of a command returned,
+> and runs no hook for a command it never polls again, but it writes each
+> finished command's whole output to the record before the hook runs. It leaves
+> out the middle of an output past about 64 KB, so an event there isn't relayed
+> (Codex 0.172.0).
+
+#### `RELAY-09`
+The system shall let only the file's owner read the relay file, and shall append
+to it and trim it one session at a time, so that no session's record is lost.
+
+> Rationale: events carry titles and URLs from private work. A trim replaces the
+> file, so a reader following it reopens it when it does.
+
 ### `SHELL`
 Shell integration
 
@@ -915,11 +1008,14 @@ When the user runs `/rig:install-rig`, the system shall put a `rig` command on
 PATH that runs the installed version.
 
 #### `SHELL-02`
-When a session starts and the `rig` command on PATH runs a version other than
-the one installed, the system shall tell the user to run `/rig:install-rig`; a
-`rig` that runs a checkout outside the plugin cache counts as current.
+When a Claude Code or Grok Build session starts and the `rig` command on PATH
+runs a version other than the one installed, the system shall tell the user to
+run `/rig:install-rig`; a `rig` that runs a checkout outside the plugin cache
+counts as current.
 
 > Rationale: `just trial-on` points `rig` at a checkout on purpose, to try it.
+> Codex keeps its own copy of the plugin, which the `rig` on PATH never runs, so
+> the check would call every install outdated there.
 
 #### `SHELL-03`
 The system shall accept `rig plugin pin|unpin`, and so `claude plugin

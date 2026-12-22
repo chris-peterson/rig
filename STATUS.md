@@ -3,10 +3,10 @@
 Tracking status of the requirements declared in [`SPEC.md`](SPEC.md).
 Maintained by `/sextant:spec-status`.
 
-**Last audit:** 2026-12-19
+**Last audit:** 2026-12-22
 **Spec version:** root SPEC.md (unversioned)
 **Plugin version:** 1.2.0
-**Coverage:** 141 Covered, 0 Partial, 0 Missing/Contradicts
+**Coverage:** 151 Covered, 0 Partial, 0 Missing, 0 Contradicts
 **Evidence pointers:** file
 
 ## Status by category
@@ -31,13 +31,28 @@ Maintained by `/sextant:spec-status`.
 | TAB-01..07 | 7 | All Covered | `scripts/rig` (`ZSH_COMPLETION`, `resumable_sessions`, `session_title`); tests check parity, zsh syntax, and the awk readers, and run `_rig` in zsh with stand-ins for `compadd` and `_default` for TAB-03 and TAB-06, and for `_describe` and `_rig_help_commands` for TAB-01, which finds the tools with `whence -p`. Live completion inside a real widget (`IPREFIX` after a comma) hasn't been tried. TAB-07 reads Claude Code's transcripts under `~/.claude/projects/` (an internal layout: the folder slug, and the `custom-title` and `ai-title` lines), only their first and last 256 KB, and offers the 50 newest |
 | DOCTOR-01..05 | 5 | All Covered | `scripts/rig` (`cmd_doctor`, `shell_probe`), tests in `tests/test_rig.py` probe a new zsh in a throwaway HOME. On a live machine (2026-11-10) it caught a `~/.zcompdump` from before `_rig`, read by `compinit -C` |
 
-### Codex switch prototype
+### Codex switch prototype and hooks
 
 | ID | Status | Evidence |
 |----|--------|----------|
 | CODEX-10 | Covered | `dev/codex-switch.py`, `scripts/rig` (`cmd_switch`, `run_codex`), and `test_codex_10_picker_cancel_unchanged_and_resume`. In a local Codex 0.172.0 terminal with workspace-write permissions and a throwaway home, Escape and unchanged picks kept the client open. Switching to a rig with a pinned plugin resumed the same thread ID, and its skill appeared in the resumed client's skill list. With the rig pin loaded, the Codex composer offered `switch (rig)` and inserted `$rig:switch`. The Codex plugin manifest points to `.codex-plugin/skills/`, outside Claude’s skills directory. With both the installed rig command and uv disabled, a scripted local model response ran the pinned skill’s bundled Python helper in the workspace-write sandbox. In a Codex 0.172.0 terminal filled with preceding output, the highlighted “Rig session · Launched base” row appeared at the bottom alongside the idle composer before any input. Also verified in an iTerm screenshot with the Codex splash at the top of the viewport. The bottom row remained while typing and after a resize from 18 to 15 rows, then cleared on Enter. On the first turn, the terminal showed “Hook · rig: launched base” and the local provider received the same notice in developer context. The terminal test also checks the footer names the destination rig after a switch. The picker opened and Escape returned to the composer. Confirming the current selection returned “Switch ignored. This session already uses base.” to the skill, and the scripted response displayed it in the conversation. A separate launch with `--resume <thread-id>` and a named rig loaded its pinned plugin, and the resumed shell reported the original thread ID. |
+| CODEX-11 | Covered | `.codex-plugin/plugin.json` (`hooks`) and `.codex-plugin/hooks.json`, written by hand; `test_codex_11_the_installed_plugin_names_hooks_codex_can_read`. With a copy installed in Codex 0.172.0 from a local marketplace (2026-12-22), its hooks ran with `modules` still in `hooks/hooks.json`; released rig 1.2.0 fails there with `unknown field modules`. Tried with `--dangerously-bypass-hook-trust`; Codex otherwise asks to trust the hooks first, and again after an update |
+
+### Event relay
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| RELAY-01..09 | Covered | `hooks/relay.sh` (the check for nothing to relay, in Claude Code and Grok Build), `hooks/relay.py`, `hooks/hooks.yml`, `.codex-plugin/hooks.json`; `tests/test_relay.py`. Run live in Claude Code 2.1.356, Grok Build 1.0.116, and Codex 0.172.0 (2026-12-22): events from a foreground command, a long output, a background command, a Claude Code subagent, and a command Codex polled or never polled again each landed once, with a record that held the call. Not relayed, as RELAY-07 and RELAY-08 say: an event in the cut part of a failed command's output in Claude Code, or in the middle of one past about 64 KB in Codex. Grok Build's own background option was tried only in headless runs |
 
 ## Audit history
+
+### 2026-12-22 — The event relay
+
+STATUS.md updated: RELAY-01..05 Missing → Covered, +5 IDs (RELAY-06..09, CODEX-11, Covered). RELAY-01 covers shell commands only, RELAY-02 says which record a subagent's call names, RELAY-03 takes the tool from the hook's input alone, and RELAY-04 allows for saved outputs and Codex's record. SHELL-02 reworded to leave Codex out, where it called an installed or pinned copy outdated. Coverage 141 of 146 → 151 of 151.
+
+### 2026-12-22 — The event relay's requirements
+
+STATUS.md updated: +5 IDs (RELAY-01..05, Missing), moved here from Bridge's spec, where they were RIG-01..05. Bridge reads the relay file to show events live from Claude Code, Codex, and Grok Build. Coverage 141 of 146.
 
 ### 2026-12-19 — `e` and `j` from the tool tabs
 

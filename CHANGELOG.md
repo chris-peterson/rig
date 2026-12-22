@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- rig records the bridge.ai events your sessions announce (a pull request
+  opened, a pipeline finished) in `~/.rig/events.jsonl`, from Claude Code, Grok
+  Build, and Codex, so Bridge can show them as they happen. It keeps seven days,
+  in a file only you can read.
+- rig's hooks run in Codex when rig is installed there, not only from a pin.
+  Codex asks you to trust them first.
+- A Codex session no longer says the `rig` command is outdated when it isn't.
 - rig has a new icon, a drilling derrick in orange, drawn in the style the
   other plugins in the marketplace share. The docs site's favicon matches it.
 - In the picker, `e` opens the rig editor while the tool tabs have the focus

@@ -49,6 +49,7 @@ does.
 | Installs a missing rig plugin at launch | ✓ | ✓, through Claude Code | names the `codex plugin add` |
 | `/rig` switching mid-session | ✓, in the session | ✓, quit, then it resumes | – |
 | Plugins from the tool's own marketplaces | ✓ | – | ✓ |
+| Events recorded in [`~/.rig/events.jsonl`](/reference) | ✓ | ✓ | ✓, once you trust rig's hooks |
 
 ## Grok Build
 
