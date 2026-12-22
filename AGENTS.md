@@ -60,6 +60,8 @@ scripts/trial-off.sh     what `just trial-off` runs: reinstalls the CLI from the
 commands/install-rig.md  the bootstrap that puts `rig` on PATH
 hooks/switch.ts          the mod behind /rig: the picker in a pane, then `rig switch` and an exit
 hooks/hooks.yml          hook source; cli-freshness.sh reports a stale `rig` on PATH
+hooks/relay.sh, relay.py the event relay: bridge.ai events from shell commands into ~/.rig/events.jsonl
+.codex-plugin/           Codex's manifest, skill, and hooks.json (by hand: Codex can't read hooks/hooks.json)
 tests/                   unittest suite; a test covering a requirement names its ID
 dev/demo.py              what `just demo` runs
 dev/screenshots.py       what `just screenshots` runs: the docs' SVGs of the picker and editor
