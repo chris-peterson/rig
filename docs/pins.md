@@ -57,6 +57,40 @@ whether it loads. `enter` (or *Unpin*) unpins it for this launch and the ones
 after; the other buttons take the plugin out of this launch or put it in, and
 load the checkout or use the installed copy.
 
+## A plugin's command
+
+Some plugins also put a command on your PATH, as beacon does with `beacon`. A
+pin switches it too: while the plugin is pinned, the command runs the
+checkout's copy, and once you unpin it, the installed copy's. Shells you
+already have open pick up the change on the command's next run.
+
+rig learns the command from the `cli:` block in the plugin's `plugin.yml`:
+
+```yaml
+cli:
+  invoke: python3 scripts/widget   # what runs it; paths start at the plugin's root
+  name: widget                     # optional; the plugin's name otherwise
+```
+
+A plugin without that block pins as it always has. If your command is compiled,
+point `invoke` at the built file: rig runs whatever you last built.
+
+The switch is a small file rig writes at `~/.local/bin/<command>`. If the
+plugin's own installer already put its wrapper there, rig replaces it, and does
+so again at the next launch if the installer writes it back while the plugin is
+pinned. Any other file of that name stays as it is, and rig tells you to remove
+it if you want the command to switch. `rig pins` names each pin's command, and
+`rig doctor` checks that each one runs.
+
+The pin's choice holds in every shell on your machine, not only in sessions rig
+launches, so pinning a checkout means trusting its command wherever you type it.
+The exception is a session that skipped the pin
+([below](#working-inside-a-pinned-checkout)): there, the command is the
+installed copy's, as its hooks and skills are.
+
+rig's own command doesn't switch, so you can always unpin a checkout that's
+broken.
+
 ## Pinning by name
 
 `rig pin <name>` looks the plugin up in your known marketplaces and expects its

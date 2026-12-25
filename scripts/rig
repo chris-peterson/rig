@@ -815,6 +815,7 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     if unknown:
         fail(f"no rig named {', '.join(unknown)}. Rigs: {', '.join(rig_order(rigs))}")
     if NONE in selected:
+        os.environ[UNPINNED_ENV] = ""
         sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
         if AGENT != CLAUDE:
             confirm_none(selected, args, allow_cancel)
@@ -873,6 +874,10 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     plugins = list(current.sources)
     install(current.missing)
     loaded = [pin for pin, load in chosen if load]
+    for line in sync_commands(pins).changed:
+        print(f"{PROG}: {line}", file=sys.stderr)
+    in_launch = {plugin_id.split("@")[0] for plugin_id in plugins}
+    os.environ[UNPINNED_ENV] = " ".join(pin["plugin"] for pin, load in chosen if not load and pin["plugin"] in in_launch)
     chose = {"added": current.added, "removed": current.removed, "pins": {pin["path"]: load for pin, load in chosen}}
     if AGENT != CLAUDE:
         alone = {offer.pin["path"] for offer in current.offered if offer.alone}
@@ -934,6 +939,7 @@ PICKS_ENV = "RIG_PICKS"  # what a launch picked beyond its rigs, as JSON: plugin
 SWITCHED_ENV = "RIG_SWITCHED"  # SWITCH-02: on a switch's relaunch, what it switched to, for the mod's toast; else empty
 TOOL_ENV = "RIG_TOOL"  # LAUNCH-18: the tool a launch started, so the SessionStart hook leaves Claude Code to the mod
 LAUNCHED_ENV = "RIG_LAUNCHED"  # LAUNCH-18: on a launch that is no switch, what it launched, for the toast
+UNPINNED_ENV = "RIG_UNPINNED"  # PIN-25: the pinned plugins whose installed copies a launch loads, for their shims
 LIVE_ENV = "RIG_LIVE"  # LAUNCH-18, SWITCH-02, PIN-07: the pins loading whose checkouts the session runs in or above
 
 
@@ -1798,8 +1804,245 @@ def read_pins() -> list[dict]:
     return sorted(entries, key=lambda e: str(e["path"]).casefold())
 
 
-def write_pins(pins: list[dict]) -> None:
+def write_pins(pins: list[dict]) -> CommandNotes:
+    """Record the pins, and switch the plugins' commands with them (PIN-21, PIN-22)."""
+    former = [pin for pin in read_pins() if pin not in pins]
     write_yaml(pins_file(), sorted(pins, key=lambda e: str(e["path"]).casefold()))
+    return sync_commands(pins, former)
+
+
+# PIN-21..27: a plugin's command is the CLI its plugin.yml declares as `cli: invoke:`, the block shipyard documents
+# CLIs from. rig puts a shim for it in ~/.local/bin that sources ~/.rig/commands/<command>, a few lines of sh rig
+# rewrites as the pins change, so choosing the copy costs the command one file read and no file on PATH changes.
+SHIM_HEAD = "#!/bin/sh\n# rig's shim for "
+RECORD_HEAD = "# rig: "
+COMMAND_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
+PLUGIN_WRAPPER = re.compile(r'#![^\n]*\n+exec (?:[\w./-]+ )?"(/[^"$`\\]+)" "\$@"\s*')
+SHIM, ABSENT, OWN, FOREIGN = "shim", "absent", "own", "foreign"  # who wrote the command's file in ~/.local/bin
+
+
+class Command(NamedTuple):
+    name: str
+    plugin: str
+    invoke: str  # as a copy of the plugin last declared it, its paths relative to the plugin's root
+
+
+class CommandNotes(NamedTuple):
+    changed: list[str] = []
+    problems: list[str] = []
+
+
+class CommandProblem(Exception):
+    """A plugin's command that can't be run or switched; the message says why."""
+
+
+def entry_point(root: Path, invoke: str) -> tuple[list[str], str]:
+    """PIN-23: the argv a declaration gives for the copy of the plugin at root, and the file in it that argv runs."""
+    import shlex
+    try:
+        words = shlex.split(invoke)
+    except ValueError as error:
+        raise CommandProblem(f"can't read `{invoke}` in {display(root / 'plugin.yml')}: {error}") from None
+    argv, entry = [], None
+    for word in words:
+        if not word.startswith(("-", "/")) and ("/" in word or (root / word).is_file()):
+            word = str(root / word)
+            entry = entry or word
+        argv.append(word)
+    if entry is None:
+        raise CommandProblem(f"`{invoke}` in {display(root / 'plugin.yml')} names no file in the plugin")
+    return argv, entry
+
+
+def declared_command(root: Path, plugin: str) -> Command | None:
+    """PIN-23: the command the copy of the plugin at root declares, or None. rig's own and the tools' are never
+    switched: a checkout that breaks `rig` would take `rig unpin` with it."""
+    path = root / "plugin.yml"
+    if not path.is_file():
+        return None
+    yaml = yaml_module()
+    try:
+        spec = yaml.load(path.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        raise CommandProblem(f"can't read {display(path)} as YAML") from None
+    cli = spec.get("cli") if isinstance(spec, dict) else None
+    if not isinstance(cli, dict) or not cli.get("invoke"):
+        return None
+    name, invoke = str(cli.get("name") or plugin), str(cli["invoke"])
+    if name in (PROG, CLAUDE, GROK, CODEX):
+        return None
+    if not COMMAND_NAME.fullmatch(name):
+        raise CommandProblem(f"{display(path)} names its command {name!r}, which can't be a file name on PATH")
+    entry_point(root, invoke)
+    return Command(name, plugin, invoke)
+
+
+def installed_root(plugin: str) -> Path | None:
+    """PIN-22: the plugin's installed copy: Claude Code's, which Grok Build loads too, at user scope before a
+    project's and the latest updated first; else the newest in Codex's cache."""
+    entries = [entry for plugin_id, found in installed_plugins().items() if plugin_id.split("@")[0] == plugin
+               for entry in found if entry.get("installPath")]
+    if entries:
+        return Path(max(entries, key=lambda e: (e.get("scope") == "user", e.get("lastUpdated") or ""))["installPath"])
+    builds = {manifest.parent.parent.resolve() for folder in MANIFESTS
+              for manifest in (codex_home() / "plugins" / "cache").glob(f"*/{plugin}/*/{folder}/plugin.json")
+              if manifest.parts[-5] != CODEX_PINS}
+    return max(builds, key=lambda build: build.stat().st_mtime, default=None)
+
+
+def pinned_run(command: Command, pin: dict) -> tuple[list[str], str]:
+    root = Path(pin["path"])
+    declared = declared_command(root, command.plugin)
+    if declared is None or declared.name != command.name:
+        raise CommandProblem(f"the checkout pinned at {display(root)} declares no {command.name} command; "
+                             f"to run the installed one: rig unpin {command.plugin}")
+    return entry_point(root, declared.invoke)
+
+
+def installed_run(command: Command) -> tuple[list[str], str]:
+    """The installed copy's command, run as the checkout's was where that build is from before the declaration."""
+    root = installed_root(command.plugin)
+    if root is None:
+        raise CommandProblem(f"the {command.plugin} plugin isn't installed, and no checkout of it is pinned; "
+                             f"to pin one: rig pin <path>")
+    declared = declared_command(root, command.plugin)
+    return entry_point(root, declared.invoke if declared and declared.name == command.name else command.invoke)
+
+
+def record_text(command: Command, pin: dict | None) -> str:
+    """PIN-21, PIN-22, PIN-25, PIN-26: the sh the shim sources: the checkout's command while the plugin is pinned,
+    unless the session's launch loaded the installed copy instead, else the installed copy's. A copy that can't run
+    says why."""
+    import shlex
+
+    def lines(run, fix: str) -> str:
+        stop = lambda message: f"echo {shlex.quote(f'{command.name}: {message}')} >&2\nexit 127\n"
+        try:
+            argv, entry = run()
+        except CommandProblem as problem:
+            return stop(str(problem))
+        return (f"if [ ! -e {shlex.quote(entry)} ]; then\n{stop(f'{display(entry)} is missing; {fix}')}fi\n"
+                f"exec {shlex.join(argv)} \"$@\"\n")
+
+    text = f"{RECORD_HEAD}{json.dumps(command._asdict())}\n"
+    if pin:
+        checkout = lines(lambda: pinned_run(command, pin), f"build the checkout, or: rig unpin {command.plugin}")
+        text += f'case " ${{{UNPINNED_ENV}-}} " in\n*{shlex.quote(f" {command.plugin} ")}*) ;;\n*)\n{checkout};;\nesac\n'
+    return text + lines(lambda: installed_run(command), f"reinstall the {command.plugin} plugin, or launch through rig")
+
+
+def command_record(name: str) -> Path:
+    return rig_home() / "commands" / name
+
+
+def command_file(name: str) -> Path:
+    return Path.home() / ".local" / "bin" / name
+
+
+def shim_text(name: str) -> str:
+    import shlex
+    return (f"{SHIM_HEAD}{name}: it runs the copy of the plugin your pins choose (rig pins).\n"
+            f". {shlex.quote(str(command_record(name)))}\n")
+
+
+def recorded_commands() -> list[Command]:
+    commands = []
+    for path in sorted((rig_home() / "commands").glob("[!.]*")):
+        head = path.read_text().partition("\n")[0]
+        if head.startswith(RECORD_HEAD):
+            commands.append(Command(**json.loads(head.removeprefix(RECORD_HEAD))))
+    return commands
+
+
+def file_owner(command: Command, checkouts: list[Path]) -> str:
+    """PIN-24: who wrote the command's file: rig (SHIM), or the plugin's own install step (OWN), which leaves a wrapper
+    that only runs a file in one of these checkouts or in an installed build of the plugin, or anyone else."""
+    path = command_file(command.name)
+    if not path.exists() and not path.is_symlink():
+        return ABSENT
+    if path.is_symlink() or not path.is_file():
+        return FOREIGN
+    with path.open(errors="replace") as file:
+        text = file.read(4096)
+    if text.startswith(SHIM_HEAD):
+        return SHIM
+    match = PLUGIN_WRAPPER.fullmatch(text)
+    if not match:
+        return FOREIGN
+    target = Path(match.group(1)).resolve()
+    builds = Path.home().resolve() / ".claude" / "plugins" / "cache"
+    built = target.is_relative_to(builds) and target.relative_to(builds).parts[1:2] == (command.plugin,)
+    return OWN if built or any(target.is_relative_to(root.resolve()) for root in checkouts) else FOREIGN
+
+
+def replace_file(path: Path, text: str, mode: int) -> None:
+    """Write the file whole or not at all: a shell may be reading it."""
+    if path.is_file() and not path.is_symlink() and path.read_text(errors="replace") == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_name(f".{path.name}.{os.getpid()}")
+    fresh.write_text(text)
+    fresh.chmod(mode)
+    fresh.replace(path)
+
+
+def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
+    """PIN-21..26: bring each pinned plugin's command, and each one rig still holds a shim for, in line with the pins.
+    `former` are the pins just taken away, whose checkouts a plugin's own wrapper may still run."""
+    changed, problems = [], []
+    pinned = {pin["plugin"]: pin for pin in pins}
+    checkouts = lambda command: [Path(pin["path"]) for pin in (*pins, *former) if pin["plugin"] == command.plugin]
+    try:
+        commands = {}
+        for command in recorded_commands():
+            if command.plugin in pinned or file_owner(command, checkouts(command)) in (SHIM, OWN):
+                commands[command.name] = command
+            else:
+                command_record(command.name).unlink()
+        for plugin, pin in pinned.items():
+            try:
+                declared = declared_command(Path(pin["path"]), plugin)
+            except CommandProblem as problem:
+                problems.append(f"{plugin}'s command doesn't switch with its pin: {problem}")
+                continue
+            holder = commands.get(declared.name) if declared else None
+            if holder and holder.plugin != plugin:
+                problems.append(f"{declared.name} already switches with {holder.plugin}'s pin, so {plugin}'s doesn't")
+            elif declared:
+                commands[declared.name] = declared
+        for command in commands.values():
+            pin, path = pinned.get(command.plugin), command_file(command.name)
+            replace_file(command_record(command.name), record_text(command, pin), 0o644)
+            owner = file_owner(command, checkouts(command))
+            if owner == FOREIGN:
+                problems.append(f"{display(path)} isn't rig's, so {command.name} doesn't switch with the pin. "
+                                f"Remove it, then: rig pin {display(pin['path'])}")
+                continue
+            replace_file(path, shim_text(command.name), 0o755)
+            if owner != SHIM:
+                changed.append(f"{command.name} now runs the copy your pins choose, through {display(path)}"
+                               + (f", which replaced {command.plugin}'s own wrapper" if owner == OWN else ""))
+                if not folder_on_path(path.parent):
+                    problems.append(f"{display(path.parent)} is not on PATH; add it in ~/.zshrc")
+    except OSError as error:
+        problems.append(f"can't switch the plugins' commands: {error}")
+    return CommandNotes(changed, problems)
+
+
+def folder_on_path(folder: Path) -> bool:
+    return folder.resolve() in {Path(p).expanduser().resolve() for p in os.environ.get("PATH", "").split(os.pathsep) if p}
+
+
+def command_notes(pin: dict) -> list[str]:
+    """PIN-27: a pin's command, on its line in `rig pins`."""
+    try:
+        command = declared_command(Path(pin["path"]), pin["plugin"])
+    except CommandProblem as problem:
+        return [f"command not switched: {problem}"]
+    if command is None:
+        return []
+    switched = file_owner(command, [Path(pin["path"])]) == SHIM and command in recorded_commands()
+    return [f"command: {command.name}" if switched else f"command: {command.name}, not switched; see rig doctor"]
 
 
 def display(path: Path | str) -> str:
@@ -1969,13 +2212,14 @@ def clone_roots() -> dict[str, Path]:
 
 
 def show_pins() -> int:
-    """PIN-06: the pins, indented."""
+    """PIN-06, PIN-27: the pins, indented."""
     pins = read_pins()
     if not pins:
         print("No plugins pinned.")
         return 0
     paint_age = lambda pin: paint(age(pin["pinned_at"]), age_color(pin["pinned_at"]), out=sys.stdout)
-    for line in pin_lines([(pin, [] if Path(pin["path"]).is_dir() else ["missing"]) for pin in pins], paint_age):
+    notes = lambda pin: command_notes(pin) if Path(pin["path"]).is_dir() else ["missing"]
+    for line in pin_lines([(pin, notes(pin)) for pin in pins], paint_age):
         print(f" {line}")
     return 0
 
@@ -1995,6 +2239,14 @@ def cmd_pins(args: list[str]) -> int:
 def new_pin(path: Path, name: str) -> dict:
     from datetime import datetime, timezone
     return {"path": str(path), "plugin": name, "pinned_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def tell_commands(notes: CommandNotes) -> None:
+    """PIN-24: what a pin did to the commands on PATH, and what it left alone."""
+    for line in notes.changed:
+        print(f"{PROG}: {line}")
+    for line in notes.problems:
+        print(f"{PROG}: {line}", file=sys.stderr)
 
 
 def cmd_pin(args: list[str]) -> int:
@@ -2021,7 +2273,7 @@ def cmd_pin(args: list[str]) -> int:
             fail(f"{name} is already pinned at {display(same['path'])}. Unpin it first: rig unpin {name}")
         pins.append(new_pin(path, name))
         print(f"{PROG}: pinned {name} at {display(path)}")
-    write_pins(pins)
+    tell_commands(write_pins(pins))
     return 0
 
 
@@ -2044,7 +2296,7 @@ def cmd_unpin(args: list[str]) -> int:
             fail(f"{arg} matches {len(matches)} pins; pass the path: " + ", ".join(p["path"] for p in matches))
         pins.remove(matches[0])
         print(f"{PROG}: unpinned {matches[0]['plugin']} ({display(matches[0]['path'])})")
-    write_pins(pins)
+    tell_commands(write_pins(pins))
     return 0
 
 
@@ -2708,11 +2960,19 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
         def unpin(self, pin: dict) -> None:
             """PIN-05, PIN-13: stop loading the checkout, in this launch and the ones after it."""
-            write_pins([p for p in read_pins() if p["path"] != pin["path"]])
+            notes = write_pins([p for p in read_pins() if p["path"] != pin["path"]])
             pins.remove(pin)
             self.pin_choices.pop(pin["path"], None)
             self.repin()
             self.notify(f"unpinned {pin['plugin']} ({display(pin['path'])})", timeout=4)
+            self.notify_commands(notes)
+
+        def notify_commands(self, notes: CommandNotes) -> None:
+            """PIN-24: what the pin did to the commands on PATH, and what it left alone."""
+            for line in notes.changed:
+                self.notify(line, timeout=4)
+            for line in notes.problems:
+                self.notify(line, severity="warning", timeout=12)
 
         def pin_row(self, plugin_id: str) -> None:
             """PIN-17: a pinned plugin opens its pin; any other pins the checkout its name resolves to, or,
@@ -2737,10 +2997,11 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             if held != name:
                 return f"{display(path)} holds {held}, not {name}."
             pin = new_pin(path.resolve(), name)
-            write_pins([*read_pins(), pin])
+            notes = write_pins([*read_pins(), pin])
             pins.append(pin)
             self.repin()
             self.notify(f"pinned {name} at {display(pin['path'])}", timeout=4)
+            self.notify_commands(notes)
             return None
 
         def toggle_pin(self, plugin_id: str) -> None:
@@ -3778,8 +4039,7 @@ def install_wrapper() -> None:
         WRAPPER.write_text(text)
         WRAPPER.chmod(0o755)
         print(f"  ✓ wrote {WRAPPER} -> {script}")
-    on_path = {Path(p).expanduser().resolve() for p in os.environ.get("PATH", "").split(os.pathsep) if p}
-    if WRAPPER.parent.resolve() not in on_path:
+    if not folder_on_path(WRAPPER.parent):
         print(f"  ! {WRAPPER.parent} is not on PATH; add it in ~/.zshrc")
 
 
@@ -3888,6 +4148,10 @@ def cmd_install_cli(args: list[str]) -> int:
     install_wrapper()
     install_completions()
     install_claude_function()
+    notes = sync_commands(read_pins())
+    for mark, lines in (("✓", notes.changed), ("!", notes.problems)):
+        for line in lines:
+            print(f"  {mark} {line}")
     print("Open a new shell (or run: exec zsh) to pick up the changes.")
     return 0
 
@@ -4149,13 +4413,16 @@ print -r -- "rig-doctor compdef-pending=$precmd_functions[(I)_rig_compdef_claude
 """
 
 
-def shell_probe() -> dict[str, str] | None:
-    """What a new interactive zsh sees, as DOCTOR_PROBE reports it; None when zsh isn't on PATH."""
+def shell_probe(commands: list[Command] = ()) -> dict[str, str] | None:
+    """What a new interactive zsh sees, as DOCTOR_PROBE reports it, and where it finds each plugin command; None
+    when zsh isn't on PATH."""
     import shutil
     if not shutil.which("zsh"):
         return None
+    probe = DOCTOR_PROBE + "".join(f'print -r -- "rig-doctor command-{command.name}=$(whence -p {command.name})"\n'
+                                   for command in commands)
     try:
-        result = subprocess.run(["zsh", "-ic", DOCTOR_PROBE], capture_output=True, text=True,
+        result = subprocess.run(["zsh", "-ic", probe],capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL, timeout=30)
     except subprocess.TimeoutExpired:
         fail("a new interactive zsh didn't finish starting within 30 seconds; check ~/.zshrc.")
@@ -4263,14 +4530,64 @@ def check_claude_completion(probe: dict[str, str]) -> Check:
     return False, "zsh doesn't complete claude as rig", FIX_INSTALL
 
 
+def commands_to_check(pins: list[dict]) -> tuple[list[Command], list[Check]]:
+    """DOCTOR-06: the commands rig holds and the ones the pins declare, and a failed check for each it can't read."""
+    commands, failed = {command.name: command for command in recorded_commands()}, []
+    for pin in pins:
+        try:
+            declared = declared_command(Path(pin["path"]), pin["plugin"])
+        except CommandProblem as problem:
+            failed.append((False, f"{pin['plugin']}'s command doesn't switch with its pin: {problem}",
+                           f"fix the checkout, or: rig unpin {pin['plugin']}"))
+            continue
+        if declared:
+            commands.setdefault(declared.name, declared)
+    return list(commands.values()), failed
+
+
+def check_command(command: Command, pins: list[dict], probe: dict[str, str]) -> Check:
+    """DOCTOR-06."""
+    pin = next((pin for pin in pins if pin["plugin"] == command.plugin), None)
+    path, record = command_file(command.name), command_record(command.name)
+    owner = file_owner(command, [Path(pin["path"])] if pin else [])
+    if owner == ABSENT:
+        return False, f"{command.name} has no shim at {display(path)}", FIX_INSTALL
+    if owner == OWN:
+        return False, f"{display(path)} is {command.plugin}'s own wrapper, so it doesn't switch with the pin", FIX_INSTALL
+    if owner == FOREIGN:
+        return (False, f"{display(path)} isn't rig's, so {command.name} doesn't switch with the pin",
+                f"remove {display(path)}, then {FIX_INSTALL}")
+    found = probe.get(f"command-{command.name}", "")
+    if not found:
+        return False, f"a new zsh finds no {command.name} on PATH", f"add {display(path.parent)} to PATH in ~/.zshrc"
+    if not same_file(found, path):
+        return (False, f"{command.name} on PATH is {display(found)}, not {display(path)}",
+                f"remove {display(found)}, or put {display(path.parent)} ahead of it on PATH")
+    try:
+        _, entry = pinned_run(command, pin) if pin else installed_run(command)
+    except CommandProblem as problem:
+        return (False, f"{command.name} can't run: {problem}",
+                f"rig unpin {command.plugin}" if pin else f"install {command.plugin}, or rm {display(path)}")
+    if not record.is_file() or record.read_text() != record_text(command, pin):
+        return False, f"{display(record)} is out of date", FIX_INSTALL
+    which = "the pinned checkout's" if pin else "the installed copy's"
+    if not Path(entry).exists():
+        return (False, f"{command.name} runs {which} {display(entry)}, which is missing",
+                f"build the checkout, or: rig unpin {command.plugin}" if pin else f"reinstall {command.plugin}")
+    return True, f"{command.name} runs {which} {display(entry)}", ""
+
+
 def cmd_doctor(args: list[str]) -> int:
-    """DOCTOR-01..05: check what a new zsh sees, then run Claude Code's doctor."""
-    probe = shell_probe()
+    """DOCTOR-01..06: check what a new zsh sees, then run Claude Code's doctor."""
+    pins = read_pins()
+    commands, unreadable = commands_to_check(pins)
+    probe = shell_probe(commands)
     if probe is None:
         checks = [(False, "zsh isn't on PATH, and rig's shell setup is for zsh", "install zsh")]
     else:
         checks = [check(probe) for check in
                   (check_rig_on_path, check_claude_runs_rig, check_rig_completion, check_claude_completion)]
+        checks += [*(check_command(command, pins, probe) for command in commands), *unreadable]
     print("rig shell setup:")
     for ok, what, fix in checks:
         print(f"  {'✓' if ok else '✗'} {what}")
@@ -4302,7 +4619,8 @@ Commands:
   setup                      edit the rigs in a full-screen editor: their plugins and the
                              default rigs
   pin [<path|name>...]       use a local plugin checkout in place of the installed copy;
-                             with no arguments, the checkout this folder is in
+                             with no arguments, the checkout this folder is in; the
+                             command the plugin ships switches with it
   pins                       list the pins and how long each has been pinned
   unpin [<path|name>...]     stop using a pinned checkout; with no arguments, the one
                              this folder is in

@@ -175,7 +175,7 @@ copy's, and asks you to review a pin's hooks again after any change to the
 checkout, even one that leaves the hooks alone: its trust covers the plugin's
 whole contents. Until you do, each of those hooks reports `plugin contents
 changed; hook approval required` instead of running. Codex turns a plugin's `commands/` into skills only when it installs
-the plugin, so a pin's commands don't reach Codex.
+the plugin, so a pin's slash commands don't reach Codex.
 
 The launch's Codex home is `~/.rig/codex/1`, or the next number up while another
 Codex launch holds it, so a command you approve from a pin's scripts keeps

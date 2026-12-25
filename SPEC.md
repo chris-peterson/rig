@@ -32,6 +32,10 @@ below its category's heading, so every requirement has a linkable anchor
 - **pin**: a local plugin checkout that stands in for the plugin's installed
   copy, so changes to the checkout can be used for a stretch of real work
   before a marketplace release.
+- **command**: the command-line tool a plugin ships for the user's PATH, as its
+  `plugin.yml` declares it.
+- **shim**: the file rig puts in `~/.local/bin` under a command's name, which
+  runs the pinned checkout's copy of the command or the installed one's.
 - **sandbox**: Claude Code's sandbox for Bash commands, which a launch can turn
   on.
 - **launch**: one start of a tool through rig.
@@ -412,6 +416,55 @@ plugin's pin, it shall say so and change nothing.
 If `rig unpin` names a path or name that matches no pin, or a name more than
 one pin matches, or runs with no arguments where no pin's checkout holds the
 working directory, then the system shall refuse it, naming the pins.
+
+#### `PIN-21`
+While a plugin that declares a command is pinned, the system shall have the
+command's shim run the checkout's entry point, with the caller's arguments and
+the entry point's exit status, whether the pin came from `rig pin` or the
+picker; a pin that has no shim yet gets one at the next launch.
+
+> Rationale: a pinned checkout's hooks call the plugin's command by name, and a
+> released command may lack what they pass it.
+
+#### `PIN-22`
+When a plugin is unpinned, the system shall have its shim run the installed
+copy's entry point, changing no file on PATH, and shall follow the plugin to
+its updated install at each launch. The installed copy is Claude Code's, which
+Grok Build loads too, or, where Claude Code has none, Codex's.
+
+#### `PIN-23`
+The system shall take a plugin's command from the `cli:` block of its
+`plugin.yml`: `invoke`, the command line that runs it, whose paths are relative
+to the plugin's root, and `name`, which defaults to the plugin's. Where a plugin
+declares none, or names `rig` or one of the tools, the system shall write no
+shim; where it can't use the declaration, it shall pin the plugin and say why
+its command doesn't switch.
+
+> Rationale: shipyard already reads this block to document a plugin's CLI, so
+> beacon's and tack's released builds declare their commands. rig stays out so
+> that a checkout that breaks `rig` can still be unpinned.
+
+#### `PIN-24`
+If `~/.local/bin` already holds a file of a command's name that is not rig's
+shim, then the system shall leave it alone and name it, unless all the file does
+is run a file in the pinned checkout or in an installed build of the same
+plugin, as a plugin's own install step writes it; that one the system shall
+replace with the shim, saying so. Once a plugin is unpinned, the system shall
+not write its shim again where the user or the plugin has removed or replaced
+it.
+
+#### `PIN-25`
+While a session runs whose launch loaded a pinned plugin's installed copy in
+place of its checkout, the system shall have the plugin's shim run the installed
+copy's entry point in that session.
+
+#### `PIN-26`
+If the copy of a command that a shim would run is missing, or the plugin is
+neither pinned nor installed, then the shim shall say so and exit 127.
+
+#### `PIN-27`
+When the user runs `rig pins`, the system shall name each pin's command, and say
+so where it doesn't switch with the pin.
 
 _No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
 sandbox is Claude Code's. The ID is not reused._
@@ -1016,3 +1069,8 @@ and exit non-zero.
 #### `DOCTOR-05`
 When the user runs `rig doctor`, the system shall run Claude Code's `doctor`
 after its own checks.
+
+#### `DOCTOR-06`
+When the user runs `rig doctor`, the system shall check, for each command a pin
+declares or rig holds a shim for, that a new zsh finds rig's shim under its name
+and that the entry point the shim runs exists.
