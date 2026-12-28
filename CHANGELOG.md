@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Pinning a plugin now switches the command it puts on your PATH, too. With
+  beacon pinned, `beacon` runs your checkout in every shell, and `rig unpin`
+  puts the installed one back, with no separate install step. It works for any
+  plugin whose `plugin.yml` says how to run its command, as beacon's and tack's
+  already do. If the plugin's installer had put its own wrapper in
+  `~/.local/bin`, rig replaces it; any other file there is left alone.
+- A pinned plugin's tab completion can switch with its command. If the plugin's
+  `plugin.yml` says how to print its zsh completion (`cli: completions:`), new
+  shells complete from your checkout while it's pinned, and `rig unpin` puts the
+  earlier completion back.
+- `rig pins` names each pin's command, and `rig doctor` checks that it runs and
+  that its tab completion is in place.
 - rig has a new icon, a drilling derrick in orange, drawn in the style the
   other plugins in the marketplace share. The docs site's favicon matches it.
 - In the picker, `e` opens the rig editor while the tool tabs have the focus

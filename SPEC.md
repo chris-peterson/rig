@@ -32,6 +32,10 @@ below its category's heading, so every requirement has a linkable anchor
 - **pin**: a local plugin checkout that stands in for the plugin's installed
   copy, so changes to the checkout can be used for a stretch of real work
   before a marketplace release.
+- **command**: the command-line tool a plugin ships for the user's PATH, as its
+  `plugin.yml` declares it.
+- **shim**: the file rig puts in `~/.local/bin` under a command's name, which
+  runs the pinned checkout's copy of the command or the installed one's.
 - **sandbox**: Claude Code's sandbox for Bash commands, which a launch can turn
   on.
 - **launch**: one start of a tool through rig.
@@ -413,8 +417,75 @@ If `rig unpin` names a path or name that matches no pin, or a name more than
 one pin matches, or runs with no arguments where no pin's checkout holds the
 working directory, then the system shall refuse it, naming the pins.
 
-_No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
-sandbox is Claude Code's. The ID is not reused._
+### `CLI`
+A plugin's command
+
+#### `CLI-01`
+While a plugin that declares a command is pinned, the system shall have the
+command's shim run the checkout's entry point, with the caller's arguments and
+the entry point's exit status, whether the pin came from `rig pin` or the
+picker; a pin that has no shim yet gets one at the next launch.
+
+> Rationale: a pinned checkout's hooks call the plugin's command by name, and a
+> released command may lack what they pass it.
+
+#### `CLI-02`
+When a plugin is unpinned, the system shall have its shim run the installed
+copy's entry point, changing no file on PATH, and shall follow the plugin to
+its updated install at each launch. The installed copy is Claude Code's, which
+Grok Build loads too, or, where Claude Code has none, Codex's.
+
+#### `CLI-03`
+The system shall take a plugin's command from the `cli:` block of its
+`plugin.yml`: `invoke`, the command line that runs it, whose paths are relative
+to the plugin's root, and `name`, which defaults to the plugin's. Where a plugin
+declares none, or names `rig` or one of the tools, the system shall write no
+shim; where it can't use the declaration, it shall pin the plugin and say why
+its command doesn't switch.
+
+> Rationale: shipyard already reads this block to document a plugin's CLI, so
+> beacon's and tack's released builds declare their commands. rig stays out so
+> that a checkout that breaks `rig` can still be unpinned.
+
+#### `CLI-04`
+If `~/.local/bin` already holds a file of a command's name that is not rig's
+shim, then the system shall leave it alone and name it, unless all the file does
+is run a file in the pinned checkout or in an installed build of the same
+plugin, as a plugin's own install step writes it; that one the system shall
+replace with the shim, saying so. Once a plugin is unpinned, the system shall
+not write its shim again where the user or the plugin has removed or replaced
+it.
+
+#### `CLI-05`
+While a session runs whose launch loaded a pinned plugin's installed copy in
+place of its checkout, the system shall have the plugin's shim run the installed
+copy's entry point in that session.
+
+#### `CLI-06`
+If the copy of a command that a shim would run is missing, or the plugin is
+neither pinned nor installed, then the shim shall say so and exit 127.
+
+#### `CLI-07`
+When the user runs `rig pins`, the system shall name each pin's command, and say
+so where it doesn't switch with the pin.
+
+#### `CLI-08`
+While a plugin is pinned whose command switches with the pin and whose
+checkout's `cli:` block declares `completions`, a command line that prints the
+command's zsh completion, the system shall hold what it prints in
+`~/.zsh/completions/_<command>`, written when the plugin is pinned and at each
+launch, and shall keep the file it replaces. If the command line fails or prints
+no zsh completion, then the system shall leave the file as it is and say why.
+
+> Rationale: a checkout's new subcommands and options otherwise complete as the
+> released command's do. The script is printed rather than installed so that rig
+> alone decides which copy's completion is in place.
+
+#### `CLI-09`
+When a plugin is unpinned, or its command stops switching with its pin, the
+system shall put back the completion file that the checkout's replaced, or
+remove the checkout's where there was none. A completion the plugin's own
+installer writes while the plugin is pinned becomes the one put back.
 
 ### `LAUNCH`
 Launch
@@ -839,7 +910,7 @@ without `.git`, as plugin `<name>@rig-pins`, with Claude Code's mods
 > record of, and `rig-pins` keeps a pin's hook trust and plugin data apart from
 > the released copy's, as `--plugin-dir` does in Claude Code. Codex turns a
 > plugin's `commands/` into skills when it installs one, not when it loads one,
-> so a pin's commands don't reach Codex.
+> so a pin's slash commands don't reach Codex.
 
 #### `CODEX-03`
 When a launch starts Codex, the system shall pass it a `-c plugins={…}` override
@@ -1016,3 +1087,13 @@ and exit non-zero.
 #### `DOCTOR-05`
 When the user runs `rig doctor`, the system shall run Claude Code's `doctor`
 after its own checks.
+
+#### `DOCTOR-06`
+When the user runs `rig doctor`, the system shall check, for each command a pin
+declares or rig holds a shim for, that a new zsh finds rig's shim under its name
+and that the entry point the shim runs exists.
+
+#### `DOCTOR-07`
+When the user runs `rig doctor`, the system shall check, for each pinned
+command whose completion switches, that a new zsh completes it with the pinned
+checkout's current completion.

@@ -9,10 +9,10 @@
 | `rig use <rig>... [<args>]` | launch with the base rig and the named rigs, separated by spaces or commas; `full` is every installed plugin, `none` is the stock tool (asks first) |
 | `rig list [--graph\|--json]` | list the rigs with their plugins, marking the defaults in this folder and the rule behind each; `--graph` tabulates plugins against rigs |
 | `rig setup` | open the rig editor |
-| `rig pin [<path\|name>...]` | use a local checkout in place of the installed plugin; with no arguments, the checkout you're in |
-| `rig pins` | list the pins and how long each has been pinned |
+| `rig pin [<path\|name>...]` | use a local checkout in place of the installed plugin, and of [the command it ships](/pins#a-plugins-command); with no arguments, the checkout you're in |
+| `rig pins` | list the pins, how long each has been pinned, and the command it switches |
 | `rig unpin [<path\|name>...]` | stop using a pinned checkout; with no arguments, the one you're in |
-| `rig doctor` | check the `rig` command, the `claude` function, and tab completion in a new zsh, then run Claude Code's doctor |
+| `rig doctor` | check the `rig` command, the `claude` function, tab completion, and the pinned plugins' commands in a new zsh, then run Claude Code's doctor |
 | `rig install-cli` | what `/rig:install-rig` runs: put `rig` on PATH with tab completion, and make `claude` run rig, and `grok` and `codex` when they're on your PATH |
 | `rig grok [<args>]` | the same as `rig claude [<args>]`, launching [Grok Build](/tools); installed as `grok` when grok is on your PATH |
 | `rig codex [<args>]` | the same as `rig claude [<args>]`, launching [Codex](/tools); installed as `codex` when Codex is on your PATH |
