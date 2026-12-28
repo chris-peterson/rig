@@ -940,7 +940,7 @@ PICKS_ENV = "RIG_PICKS"  # what a launch picked beyond its rigs, as JSON: plugin
 SWITCHED_ENV = "RIG_SWITCHED"  # SWITCH-02: on a switch's relaunch, what it switched to, for the mod's toast; else empty
 TOOL_ENV = "RIG_TOOL"  # LAUNCH-18: the tool a launch started, so the SessionStart hook leaves Claude Code to the mod
 LAUNCHED_ENV = "RIG_LAUNCHED"  # LAUNCH-18: on a launch that is no switch, what it launched, for the toast
-UNPINNED_ENV = "RIG_UNPINNED"  # PIN-25: the pinned plugins whose installed copies a launch loads, for their shims
+UNPINNED_ENV = "RIG_UNPINNED"  # CLI-05: the pinned plugins whose installed copies a launch loads, for their shims
 LIVE_ENV = "RIG_LIVE"  # LAUNCH-18, SWITCH-02, PIN-07: the pins loading whose checkouts the session runs in or above
 
 
@@ -1806,13 +1806,13 @@ def read_pins() -> list[dict]:
 
 
 def write_pins(pins: list[dict]) -> CommandNotes:
-    """Record the pins, and switch the plugins' commands with them (PIN-21, PIN-22)."""
+    """Record the pins, and switch the plugins' commands with them (CLI-01, CLI-02)."""
     former = [pin for pin in read_pins() if pin not in pins]
     write_yaml(pins_file(), sorted(pins, key=lambda e: str(e["path"]).casefold()))
     return sync_commands(pins, former)
 
 
-# PIN-21..29: a plugin's command is the CLI its plugin.yml declares as `cli: invoke:`, the block shipyard documents
+# CLI-01..09: a plugin's command is the CLI its plugin.yml declares as `cli: invoke:`, the block shipyard documents
 # CLIs from. rig puts a shim for it in ~/.local/bin that sources ~/.rig/commands/<command>, a few lines of sh rig
 # rewrites as the pins change, so choosing the copy costs the command one file read and no file on PATH changes.
 SHIM_HEAD = "#!/bin/sh\n# rig's shim for "
@@ -1827,7 +1827,7 @@ class Command(NamedTuple):
     name: str
     plugin: str
     invoke: str  # as a copy of the plugin last declared it, its paths relative to the plugin's root
-    completions: str = ""  # PIN-28: the command line that prints its zsh completion, as declared
+    completions: str = ""  # CLI-08: the command line that prints its zsh completion, as declared
 
 
 class CommandNotes(NamedTuple):
@@ -1840,7 +1840,7 @@ class CommandProblem(Exception):
 
 
 def entry_point(root: Path, invoke: str) -> tuple[list[str], str]:
-    """PIN-23: the argv a declaration gives for the copy of the plugin at root, and the file in it that argv runs."""
+    """CLI-03: the argv a declaration gives for the copy of the plugin at root, and the file in it that argv runs."""
     import shlex
     try:
         words = shlex.split(invoke)
@@ -1858,7 +1858,7 @@ def entry_point(root: Path, invoke: str) -> tuple[list[str], str]:
 
 
 def declared_command(root: Path, plugin: str) -> Command | None:
-    """PIN-23: the command the copy of the plugin at root declares, or None. rig's own and the tools' are never
+    """CLI-03: the command the copy of the plugin at root declares, or None. rig's own and the tools' are never
     switched: a checkout that breaks `rig` would take `rig unpin` with it."""
     path = root / "plugin.yml"
     if not path.is_file():
@@ -1881,7 +1881,7 @@ def declared_command(root: Path, plugin: str) -> Command | None:
 
 
 def installed_root(plugin: str) -> Path | None:
-    """PIN-22: the plugin's installed copy: Claude Code's, which Grok Build loads too, at user scope before a
+    """CLI-02: the plugin's installed copy: Claude Code's, which Grok Build loads too, at user scope before a
     project's and the latest updated first; else the newest in Codex's cache."""
     entries = [entry for plugin_id, found in installed_plugins().items() if plugin_id.split("@")[0] == plugin
                for entry in found if entry.get("installPath")]
@@ -1913,7 +1913,7 @@ def installed_run(command: Command) -> tuple[list[str], str]:
 
 
 def record_text(command: Command, pin: dict | None) -> str:
-    """PIN-21, PIN-22, PIN-25, PIN-26: the sh the shim sources: the checkout's command while the plugin is pinned,
+    """CLI-01, CLI-02, CLI-05, CLI-06: the sh the shim sources: the checkout's command while the plugin is pinned,
     unless the session's launch loaded the installed copy instead, else the installed copy's. A copy that can't run
     says why."""
     import shlex
@@ -1958,7 +1958,7 @@ def recorded_commands() -> list[Command]:
 
 
 def file_owner(command: Command, checkouts: list[Path]) -> str:
-    """PIN-24: who wrote the command's file: rig (SHIM), or the plugin's own install step (OWN), which leaves a wrapper
+    """CLI-04: who wrote the command's file: rig (SHIM), or the plugin's own install step (OWN), which leaves a wrapper
     that only runs a file in one of these checkouts or in an installed build of the plugin, or anyone else."""
     path = command_file(command.name)
     if not path.exists() and not path.is_symlink():
@@ -1994,7 +1994,7 @@ def completion_file(name: str) -> Path:
 
 
 def completion_text(command: Command, root: Path) -> str:
-    """PIN-28: the zsh completion the copy of the plugin at root prints, marked as rig's under its #compdef line."""
+    """CLI-08: the zsh completion the copy of the plugin at root prints, marked as rig's under its #compdef line."""
     argv, _ = entry_point(root, command.completions)
     try:
         result = subprocess.run(argv, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -2008,7 +2008,7 @@ def completion_text(command: Command, root: Path) -> str:
 
 
 def sync_completion(command: Command, pin: dict | None) -> bool:
-    """PIN-28, PIN-29: hold the pinned checkout's completion in the command's completion file, keeping the file it
+    """CLI-08, CLI-09: hold the pinned checkout's completion in the command's completion file, keeping the file it
     replaces, or put that one back. True when the checkout's took the place of another file, or of none."""
     path = completion_file(command.name)
     kept = rig_home() / "completions" / path.name
@@ -2032,7 +2032,7 @@ def sync_completion(command: Command, pin: dict | None) -> bool:
 
 
 def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
-    """PIN-21..29: bring each pinned plugin's command, and each one rig still holds a shim for, in line with the pins.
+    """CLI-01..09: bring each pinned plugin's command, and each one rig still holds a shim for, in line with the pins.
     `former` are the pins just taken away, whose checkouts a plugin's own wrapper may still run."""
     changed, problems = [], []
     pinned = {pin["plugin"]: pin for pin in pins}
@@ -2087,7 +2087,7 @@ def folder_on_path(folder: Path) -> bool:
 
 
 def command_notes(pin: dict) -> list[str]:
-    """PIN-27: a pin's command, on its line in `rig pins`."""
+    """CLI-07: a pin's command, on its line in `rig pins`."""
     try:
         command = declared_command(Path(pin["path"]), pin["plugin"])
     except CommandProblem as problem:
@@ -2265,7 +2265,7 @@ def clone_roots() -> dict[str, Path]:
 
 
 def show_pins() -> int:
-    """PIN-06, PIN-27: the pins, indented."""
+    """PIN-06, CLI-07: the pins, indented."""
     pins = read_pins()
     if not pins:
         print("No plugins pinned.")
@@ -2295,7 +2295,7 @@ def new_pin(path: Path, name: str) -> dict:
 
 
 def tell_commands(notes: CommandNotes) -> None:
-    """PIN-24: what a pin did to the commands on PATH, and what it left alone."""
+    """CLI-04: what a pin did to the commands on PATH, and what it left alone."""
     for line in notes.changed:
         print(f"{PROG}: {line}")
     for line in notes.problems:
@@ -3021,7 +3021,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             self.notify_commands(notes)
 
         def notify_commands(self, notes: CommandNotes) -> None:
-            """PIN-24: what the pin did to the commands on PATH, and what it left alone."""
+            """CLI-04: what the pin did to the commands on PATH, and what it left alone."""
             for line in notes.changed:
                 self.notify(line, timeout=4)
             for line in notes.problems:

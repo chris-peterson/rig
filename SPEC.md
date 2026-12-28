@@ -417,7 +417,10 @@ If `rig unpin` names a path or name that matches no pin, or a name more than
 one pin matches, or runs with no arguments where no pin's checkout holds the
 working directory, then the system shall refuse it, naming the pins.
 
-#### `PIN-21`
+### `CLI`
+A plugin's command
+
+#### `CLI-01`
 While a plugin that declares a command is pinned, the system shall have the
 command's shim run the checkout's entry point, with the caller's arguments and
 the entry point's exit status, whether the pin came from `rig pin` or the
@@ -426,13 +429,13 @@ picker; a pin that has no shim yet gets one at the next launch.
 > Rationale: a pinned checkout's hooks call the plugin's command by name, and a
 > released command may lack what they pass it.
 
-#### `PIN-22`
+#### `CLI-02`
 When a plugin is unpinned, the system shall have its shim run the installed
 copy's entry point, changing no file on PATH, and shall follow the plugin to
 its updated install at each launch. The installed copy is Claude Code's, which
 Grok Build loads too, or, where Claude Code has none, Codex's.
 
-#### `PIN-23`
+#### `CLI-03`
 The system shall take a plugin's command from the `cli:` block of its
 `plugin.yml`: `invoke`, the command line that runs it, whose paths are relative
 to the plugin's root, and `name`, which defaults to the plugin's. Where a plugin
@@ -444,7 +447,7 @@ its command doesn't switch.
 > beacon's and tack's released builds declare their commands. rig stays out so
 > that a checkout that breaks `rig` can still be unpinned.
 
-#### `PIN-24`
+#### `CLI-04`
 If `~/.local/bin` already holds a file of a command's name that is not rig's
 shim, then the system shall leave it alone and name it, unless all the file does
 is run a file in the pinned checkout or in an installed build of the same
@@ -453,20 +456,20 @@ replace with the shim, saying so. Once a plugin is unpinned, the system shall
 not write its shim again where the user or the plugin has removed or replaced
 it.
 
-#### `PIN-25`
+#### `CLI-05`
 While a session runs whose launch loaded a pinned plugin's installed copy in
 place of its checkout, the system shall have the plugin's shim run the installed
 copy's entry point in that session.
 
-#### `PIN-26`
+#### `CLI-06`
 If the copy of a command that a shim would run is missing, or the plugin is
 neither pinned nor installed, then the shim shall say so and exit 127.
 
-#### `PIN-27`
+#### `CLI-07`
 When the user runs `rig pins`, the system shall name each pin's command, and say
 so where it doesn't switch with the pin.
 
-#### `PIN-28`
+#### `CLI-08`
 While a plugin is pinned whose command switches with the pin and whose
 checkout's `cli:` block declares `completions`, a command line that prints the
 command's zsh completion, the system shall hold what it prints in
@@ -478,14 +481,11 @@ no zsh completion, then the system shall leave the file as it is and say why.
 > released command's do. The script is printed rather than installed so that rig
 > alone decides which copy's completion is in place.
 
-#### `PIN-29`
+#### `CLI-09`
 When a plugin is unpinned, or its command stops switching with its pin, the
 system shall put back the completion file that the checkout's replaced, or
 remove the checkout's where there was none. A completion the plugin's own
 installer writes while the plugin is pinned becomes the one put back.
-
-_No SANDBOX category: retired 2026-11-24, when SANDBOX-01 moved to CLAUDE-04, since the
-sandbox is Claude Code's. The ID is not reused._
 
 ### `LAUNCH`
 Launch

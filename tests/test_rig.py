@@ -1607,7 +1607,7 @@ class Pins(RigCase):
 
 
 class Commands(RigCase):
-    """PIN-21..27, DOCTOR-06: a pinned plugin's command on PATH follows its pin, run for real through /bin/sh."""
+    """CLI-01..07, DOCTOR-06: a pinned plugin's command on PATH follows its pin, run for real through /bin/sh."""
 
     def setUp(self):
         super().setUp()
@@ -1656,7 +1656,7 @@ class Commands(RigCase):
         (self.shims / "b").chmod(0o755)
         return text
 
-    def test_pin_21_and_22_the_command_follows_the_pin_in_an_open_shell(self):
+    def test_cli_01_and_02_the_command_follows_the_pin_in_an_open_shell(self):
         self.own_wrapper(self.build / "tools" / "run.sh")
         shell = subprocess.Popen(["zsh", "-f"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1,
                                  env=self.env, cwd=self.away)
@@ -1677,12 +1677,12 @@ class Commands(RigCase):
         finally:
             shell.communicate()
 
-    def test_pin_21_arguments_and_the_exit_status_pass_through(self):
+    def test_cli_01_arguments_and_the_exit_status_pass_through(self):
         self.rig("pin", str(self.ckout))
         result = self.b("a b", "$HOME", "it's", "")
         self.assertEqual((result.stdout, result.stderr, result.returncode), ("checkout\na b\n$HOME\nit's\n\n", "", 3))
 
-    def test_pin_23_no_declaration_no_shim(self):
+    def test_cli_03_no_declaration_no_shim(self):
         for index, text in enumerate(("name: b\n", "name: b\ncli:\n  engine: argparse\n", "name: b\nsuite:\n  cli: true\n", "")):
             (self.ckout / "plugin.yml").write_text(text)
             result = self.rig("pin", str(self.ckout))
@@ -1692,13 +1692,13 @@ class Commands(RigCase):
             self.assertEqual(list(self.shims.iterdir()), [])
             self.assertFalse((self.home / ".rig" / "commands").exists())
 
-    def test_pin_23_cli_name_names_the_command(self):
+    def test_cli_03_cli_name_names_the_command(self):
         for root in (self.ckout, self.build):
             (root / "plugin.yml").write_text("cli:\n  name: bee\n  invoke: sh tools/run.sh\n")
         self.rig("pin", str(self.ckout))
         self.assertEqual([path.name for path in self.shims.iterdir()], ["bee"])
 
-    def test_pin_23_a_declaration_rig_cannot_use_still_pins(self):
+    def test_cli_03_a_declaration_rig_cannot_use_still_pins(self):
         for text, why in (("cli: [", "as YAML"), ("cli:\n  invoke: python3 -m b\n", "names no file in the plugin"),
                           ("cli:\n  name: ../../b\n  invoke: tools/run.sh\n", "can't be a file name on PATH"),
                           ("cli:\n  invoke: sh 'tools\n", "No closing quotation")):
@@ -1711,14 +1711,14 @@ class Commands(RigCase):
             self.rig("unpin", "b")
             self.assertEqual(list(self.shims.iterdir()), [])
 
-    def test_pin_23_never_switches_rig_or_a_tool(self):
+    def test_cli_03_never_switches_rig_or_a_tool(self):
         for name in ("rig", "claude", "grok", "codex"):
             (self.ckout / "plugin.yml").write_text(f"cli:\n  name: {name}\n  invoke: tools/run.sh\n")
             self.rig("pin", str(self.ckout))
             self.rig("unpin", "b")
         self.assertEqual(list(self.shims.iterdir()), [])
 
-    def test_pin_24_another_file_of_that_name_is_named_and_left(self):
+    def test_cli_04_another_file_of_that_name_is_named_and_left(self):
         elsewhere = self.home / "elsewhere.sh"
         elsewhere.write_text("")
         for text in ("#!/bin/sh\necho mine\n", f'#!/usr/bin/env bash\nexec sh "{elsewhere}" "$@"\n',
@@ -1739,13 +1739,13 @@ class Commands(RigCase):
         self.assertEqual(self.rig("pin", str(self.ckout)).stderr, "")
         self.assertEqual(self.b().stdout, "checkout\n")
 
-    def test_pin_24_the_plugins_own_wrapper_is_replaced(self):
+    def test_cli_04_the_plugins_own_wrapper_is_replaced(self):
         for target in (self.build, self.ckout):
             self.own_wrapper(target / "tools" / "run.sh")
             self.assertIn("which replaced b's own wrapper", self.rig("pin", str(self.ckout)).stdout)
             self.assertEqual(self.b().stdout, "checkout\n")
 
-    def test_pin_24_a_wrapper_the_plugin_wrote_over_the_shim_is_replaced(self):
+    def test_cli_04_a_wrapper_the_plugin_wrote_over_the_shim_is_replaced(self):
         self.rig("pin", str(self.ckout))
         self.own_wrapper(self.build / "tools" / "run.sh")
         self.assertIn("replaced b's own wrapper", self.rig("-p", "hi").stderr)
@@ -1760,7 +1760,7 @@ class Commands(RigCase):
             self.rig("-p", "hi")
             self.assertEqual((self.shims / "b").read_text(), text)
 
-    def test_pin_24_a_shim_the_user_removed_stays_removed_once_unpinned(self):
+    def test_cli_04_a_shim_the_user_removed_stays_removed_once_unpinned(self):
         self.rig("pin", str(self.ckout))
         self.rig("unpin", "b")
         (self.shims / "b").unlink()
@@ -1768,40 +1768,40 @@ class Commands(RigCase):
         self.assertEqual(list(self.shims.iterdir()), [])
         self.assertEqual(list((self.home / ".rig" / "commands").iterdir()), [])
 
-    def test_pin_24_two_plugins_with_one_command_keep_the_first(self):
+    def test_cli_04_two_plugins_with_one_command_keep_the_first(self):
         other = self.copy(self.home / "src" / "d", "d", "other", "cli:\n  name: b\n  invoke: tools/run.sh\n")
         self.rig("pin", str(self.ckout))
         self.assertIn("b already switches with b's pin, so d's doesn't", self.rig("pin", str(other)).stderr)
         self.assertEqual(self.b().stdout, "checkout\n")
 
-    def test_pin_21_a_pin_takes_over_the_command_an_unpinned_plugin_left(self):
+    def test_cli_01_a_pin_takes_over_the_command_an_unpinned_plugin_left(self):
         other = self.copy(self.home / "src" / "d", "d", "other", "cli:\n  name: b\n  invoke: sh tools/run.sh\n")
         self.rig("pin", str(self.ckout))
         self.rig("unpin", "b")
         self.assertEqual(self.rig("pin", str(other)).stderr, "")
         self.assertEqual(self.b().stdout, "other\n")
 
-    def test_pin_22_an_installed_build_from_before_the_declaration_still_runs(self):
+    def test_cli_02_an_installed_build_from_before_the_declaration_still_runs(self):
         (self.build / "plugin.yml").write_text("name: b\n")
         self.rig("pin", str(self.ckout))
         self.rig("unpin", "b")
         self.assertEqual(self.b().stdout, "installed\n")
 
-    def test_pin_22_a_launch_follows_a_plugin_update(self):
+    def test_cli_02_a_launch_follows_a_plugin_update(self):
         self.rig("pin", str(self.ckout))
         self.rig("unpin", "b")
         self.install(self.copy(self.build.parent / "1.1.0", "b", "updated"))
         self.rig("-p", "hi")
         self.assertEqual(self.b().stdout, "updated\n")
 
-    def test_pin_22_a_copy_only_codex_has(self):
+    def test_cli_02_a_copy_only_codex_has(self):
         self.install()
         self.copy(self.home / ".codex" / "plugins" / "cache" / "m" / "b" / "1.0.0", "b", "codex's")
         self.rig("pin", str(self.ckout))
         self.rig("unpin", "b")
         self.assertEqual(self.b().stdout, "codex's\n")
 
-    def test_pin_25_a_launch_that_skips_the_pin_runs_the_installed_command(self):
+    def test_cli_05_a_launch_that_skips_the_pin_runs_the_installed_command(self):
         fake = self.bin / "claude"
         fake.write_text(fake.read_text().replace("sys.exit(int(", "import subprocess\nsubprocess.run(['b'])\nsys.exit(int("))
         self.rig("pin", str(self.ckout))
@@ -1810,7 +1810,7 @@ class Commands(RigCase):
         self.assertEqual(self.rig("-p", "hi", env={"RIG_UNPINNED": "b"}).stdout, "checkout\n")
         self.assertEqual(self.b(RIG_UNPINNED="a bb c").stdout, "checkout\n")
 
-    def test_pin_25_a_declined_switch_to_none_keeps_the_sessions_commands(self):
+    def test_cli_05_a_declined_switch_to_none_keeps_the_sessions_commands(self):
         rig = load_rig()
         rig.AGENT = rig.GROK
         rig.interactive = lambda args: True
@@ -1821,7 +1821,7 @@ class Commands(RigCase):
                     rig.claude_args(["none"], [], allow_cancel=True)
                 self.assertEqual(os.environ["RIG_UNPINNED"], left)
 
-    def test_pin_26_no_installed_copy(self):
+    def test_cli_06_no_installed_copy(self):
         self.install()
         self.rig("pin", str(self.ckout))
         self.assertEqual(self.b().stdout, "checkout\n")
@@ -1831,14 +1831,14 @@ class Commands(RigCase):
         self.assertEqual(result.stderr, "b: the b plugin isn't installed, and no checkout of it is pinned; "
                                         "to pin one: rig pin <path>\n")
 
-    def test_pin_26_an_entry_point_not_built_says_so(self):
+    def test_cli_06_an_entry_point_not_built_says_so(self):
         self.rig("pin", str(self.ckout))
         (self.ckout / "tools" / "run.sh").unlink()
         result = self.b()
         self.assertEqual((result.returncode, result.stdout), (127, ""))
         self.assertIn("tools/run.sh is missing; build the checkout, or: rig unpin b", result.stderr)
 
-    def test_pin_21_a_pin_from_before_shims_gets_one_at_launch(self):
+    def test_cli_01_a_pin_from_before_shims_gets_one_at_launch(self):
         self.rig("pin", str(self.ckout))
         (self.shims / "b").unlink()
         (self.home / ".rig" / "commands" / "b").unlink()
@@ -1846,7 +1846,7 @@ class Commands(RigCase):
         self.assertIn("rig: b now runs the copy your pins choose", self.rig("-p", "hi").stderr)
         self.assertEqual(self.b().stdout, "checkout\n")
 
-    def test_pin_27_pins_names_the_command(self):
+    def test_cli_07_pins_names_the_command(self):
         self.rig("pin", str(self.ckout))
         self.assertIn("(just now, command: b)", self.rig("pins").stdout)
 
@@ -1859,7 +1859,7 @@ class Commands(RigCase):
     def complete_with(self, says: str) -> None:
         (self.ckout / "tools" / "complete.sh").write_text(f"printf '#compdef b\\ncompadd {says}\\n'\n")
 
-    def test_pin_28_and_29_the_completion_follows_the_pin(self):
+    def test_cli_08_and_09_the_completion_follows_the_pin(self):
         path = self.completing()
         path.parent.mkdir(parents=True)
         path.write_text("#compdef b\ncompadd installed\n")
@@ -1872,7 +1872,7 @@ class Commands(RigCase):
         self.assertEqual(path.read_text(), "#compdef b\ncompadd installed\n")
         self.assertEqual(list((self.home / ".rig" / "completions").iterdir()), [])
 
-    def test_pin_28_a_completion_the_plugin_wrote_while_pinned_is_the_one_put_back(self):
+    def test_cli_08_a_completion_the_plugin_wrote_while_pinned_is_the_one_put_back(self):
         path = self.completing()
         self.rig("pin", str(self.ckout))
         path.write_text("#compdef b\ncompadd newer\n")
@@ -1881,7 +1881,7 @@ class Commands(RigCase):
         self.rig("unpin", "b")
         self.assertEqual(path.read_text(), "#compdef b\ncompadd newer\n")
 
-    def test_pin_29_with_no_completion_before_the_pin_none_is_left(self):
+    def test_cli_09_with_no_completion_before_the_pin_none_is_left(self):
         path = self.completing()
         self.rig("pin", str(self.ckout))
         self.assertTrue(path.is_file())
@@ -1889,14 +1889,14 @@ class Commands(RigCase):
         self.rig("unpin", "b")
         self.assertFalse(path.exists())
 
-    def test_pin_29_a_checkout_that_stops_declaring_one_gives_the_file_back(self):
+    def test_cli_09_a_checkout_that_stops_declaring_one_gives_the_file_back(self):
         path = self.completing()
         self.rig("pin", str(self.ckout))
         (self.ckout / "plugin.yml").write_text("cli:\n  invoke: sh tools/run.sh\n")
         self.rig("-p", "hi")
         self.assertFalse(path.exists())
 
-    def test_pin_28_a_command_that_prints_no_completion_leaves_the_file(self):
+    def test_cli_08_a_command_that_prints_no_completion_leaves_the_file(self):
         path = self.completing()
         path.parent.mkdir(parents=True)
         path.write_text("#compdef b\n")
@@ -1910,7 +1910,7 @@ class Commands(RigCase):
             self.rig("unpin", "b")
             self.assertEqual(path.read_text(), "#compdef b\n")
 
-    def test_pin_28_a_command_that_does_not_switch_keeps_its_completion(self):
+    def test_cli_08_a_command_that_does_not_switch_keeps_its_completion(self):
         path = self.completing()
         (self.shims / "b").write_text("mine")
         self.rig("pin", str(self.ckout))
@@ -3303,7 +3303,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.choices(app)["a"], True)
         self.assertIn(str(checkout.resolve()), [pin["path"] for pin in self.rig.read_pins()])
 
-    async def test_pin_21_and_22_pinning_in_the_picker_switches_the_command(self):
+    async def test_cli_01_and_02_pinning_in_the_picker_switches_the_command(self):
         home = Path(self._tmp.name)
         checkout = home / "src" / "a"
         (checkout / ".claude-plugin").mkdir(parents=True)
