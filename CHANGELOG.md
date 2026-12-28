@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
 - Pinning a plugin now switches the command it puts on your PATH, too. With
   beacon pinned, `beacon` runs your checkout in every shell, and `rig unpin`
