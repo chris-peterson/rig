@@ -170,7 +170,9 @@ finds a session rig started, and hook trust you grant in one is kept.
 link, so rig copies the checkout's files (the ones git doesn't ignore, without
 `.git`) into the launch's Codex home as `<plugin>@rig-pins`. An edit to the
 checkout reaches the next launch without pinning again; it doesn't reach a
-session already running. Codex keeps a pin's hook trust apart from the released
+session already running. The [command the plugin ships](/pins#a-plugins-command)
+is the exception: it runs from the checkout itself, so an edit to it takes
+effect at once. Codex keeps a pin's hook trust apart from the released
 copy's, and asks you to review a pin's hooks again after any change to the
 checkout, even one that leaves the hooks alone: its trust covers the plugin's
 whole contents. Until you do, each of those hooks reports `plugin contents

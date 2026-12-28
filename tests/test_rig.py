@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pty
@@ -1751,9 +1753,12 @@ class Commands(RigCase):
         self.own_wrapper(self.ckout / "tools" / "run.sh")
         self.rig("unpin", "b")
         self.assertEqual(self.b().stdout, "installed\n")
-        text = self.own_wrapper(self.ckout / "tools" / "run.sh")
-        self.rig("-p", "hi")
-        self.assertEqual((self.shims / "b").read_text(), text)
+        for root in (self.ckout, self.build):
+            self.rig("pin", str(self.ckout))
+            self.rig("unpin", "b")
+            text = self.own_wrapper(root / "tools" / "run.sh")
+            self.rig("-p", "hi")
+            self.assertEqual((self.shims / "b").read_text(), text)
 
     def test_pin_24_a_shim_the_user_removed_stays_removed_once_unpinned(self):
         self.rig("pin", str(self.ckout))
@@ -1768,6 +1773,13 @@ class Commands(RigCase):
         self.rig("pin", str(self.ckout))
         self.assertIn("b already switches with b's pin, so d's doesn't", self.rig("pin", str(other)).stderr)
         self.assertEqual(self.b().stdout, "checkout\n")
+
+    def test_pin_21_a_pin_takes_over_the_command_an_unpinned_plugin_left(self):
+        other = self.copy(self.home / "src" / "d", "d", "other", "cli:\n  name: b\n  invoke: sh tools/run.sh\n")
+        self.rig("pin", str(self.ckout))
+        self.rig("unpin", "b")
+        self.assertEqual(self.rig("pin", str(other)).stderr, "")
+        self.assertEqual(self.b().stdout, "other\n")
 
     def test_pin_22_an_installed_build_from_before_the_declaration_still_runs(self):
         (self.build / "plugin.yml").write_text("name: b\n")
@@ -1797,6 +1809,17 @@ class Commands(RigCase):
         self.assertEqual(self.rig("-p", "hi", cwd=self.ckout).stdout, "installed\n")
         self.assertEqual(self.rig("-p", "hi", env={"RIG_UNPINNED": "b"}).stdout, "checkout\n")
         self.assertEqual(self.b(RIG_UNPINNED="a bb c").stdout, "checkout\n")
+
+    def test_pin_25_a_declined_switch_to_none_keeps_the_sessions_commands(self):
+        rig = load_rig()
+        rig.AGENT = rig.GROK
+        rig.interactive = lambda args: True
+        for answer, left in (("n\n", "b"), ("y\n", "")):
+            with unittest.mock.patch.dict(os.environ, {"HOME": str(self.home), "RIG_UNPINNED": "b"}), \
+                 unittest.mock.patch("sys.stdin", io.StringIO(answer)), contextlib.redirect_stderr(io.StringIO()):
+                with contextlib.suppress(rig.LaunchCancelled):
+                    rig.claude_args(["none"], [], allow_cancel=True)
+                self.assertEqual(os.environ["RIG_UNPINNED"], left)
 
     def test_pin_26_no_installed_copy(self):
         self.install()
@@ -1841,6 +1864,20 @@ class Commands(RigCase):
         self.assertIn("✓ b runs the installed copy's ~/.claude/plugins/cache/m/b/1.0.0/tools/run.sh\n", self.doctor())
         self.install()
         self.assertIn("✗ b can't run: the b plugin isn't installed", self.doctor())
+
+    def test_doctor_06_leaves_out_a_command_rig_no_longer_holds(self):
+        self.rig("pin", str(self.ckout))
+        self.rig("unpin", "b")
+        (self.shims / "b").write_text("mine")
+        self.assertNotIn("~/.local/bin/b", self.doctor())
+        (self.shims / "b").unlink()
+        self.assertNotIn("~/.local/bin/b", self.doctor())
+
+    def test_doctor_06_names_a_pin_whose_command_another_pin_has(self):
+        self.rig("pin", str(self.ckout))
+        self.rig("pin", str(self.copy(self.home / "src" / "d", "d", "other", "cli:\n  name: b\n  invoke: tools/run.sh\n")))
+        self.assertIn("✗ b switches with b's pin, so d's doesn't\n"
+                      "      fix: unpin one of them: rig unpin b, or rig unpin d\n", self.doctor())
 
     def test_doctor_06_a_file_that_is_not_the_shim(self):
         self.rig("pin", str(self.ckout))

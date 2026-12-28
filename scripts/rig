@@ -815,13 +815,14 @@ def claude_args(selected: list[str], args: list[str], select: bool = False, reas
     if unknown:
         fail(f"no rig named {', '.join(unknown)}. Rigs: {', '.join(rig_order(rigs))}")
     if NONE in selected:
-        os.environ[UNPINNED_ENV] = ""
         sandbox_flag, args = take_flag(args, "--sandbox") if AGENT == CLAUDE else (False, args)
         if AGENT != CLAUDE:
             confirm_none(selected, args, allow_cancel)
+            os.environ[UNPINNED_ENV] = ""  # once confirmed: a declined switch resumes the session it was set for
             print(headline(f"{NONE}, no plugins"), *describe_pins([(pin, False) for pin in read_pins()]),
                   f"{paint('tool:', DIM)} {paint(tool_name(), BOLD)}", sep="\n", file=sys.stderr)
             return selected, args, {"added": [], "removed": [], "pins": {}, "enabled": [], "ids": [], "loaded": []}
+        os.environ[UNPINNED_ENV] = ""
         return selected, stock_args(selected, args, sandbox_flag), {"added": [], "removed": [], "pins": {}}
     cwd = Path.cwd()
     installed = installed_for(cwd)
@@ -1994,8 +1995,10 @@ def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
     checkouts = lambda command: [Path(pin["path"]) for pin in (*pins, *former) if pin["plugin"] == command.plugin]
     try:
         commands = {}
+        unpinning = {pin["plugin"] for pin in former}
         for command in recorded_commands():
-            if command.plugin in pinned or file_owner(command, checkouts(command)) in (SHIM, OWN):
+            owners = (SHIM, OWN) if command.plugin in unpinning else (SHIM,)
+            if command.plugin in pinned or file_owner(command, checkouts(command)) in owners:
                 commands[command.name] = command
             else:
                 command_record(command.name).unlink()
@@ -2006,7 +2009,7 @@ def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
                 problems.append(f"{plugin}'s command doesn't switch with its pin: {problem}")
                 continue
             holder = commands.get(declared.name) if declared else None
-            if holder and holder.plugin != plugin:
+            if holder and holder.plugin != plugin and holder.plugin in pinned:
                 problems.append(f"{declared.name} already switches with {holder.plugin}'s pin, so {plugin}'s doesn't")
             elif declared:
                 commands[declared.name] = declared
@@ -4310,7 +4313,7 @@ _rig() {
     'pins:List the pins'
     'unpin:Stop using a pinned checkout; bare unpin unpins this folder'
     'install-cli:Put rig on PATH with completions, and make claude, grok, and codex run rig'
-    'doctor:Check the rig command, the claude function, and tab completion, then run claude doctor'
+    'doctor:Check the rig command, the claude function, tab completion, and plugin commands, then run claude doctor'
   )
   local ret=1 tool=$service
   if (( CURRENT > 2 )) && [[ $words[2] == (claude|grok|codex) ]] && [[ $service == rig ]]; then
@@ -4531,8 +4534,11 @@ def check_claude_completion(probe: dict[str, str]) -> Check:
 
 
 def commands_to_check(pins: list[dict]) -> tuple[list[Command], list[Check]]:
-    """DOCTOR-06: the commands rig holds and the ones the pins declare, and a failed check for each it can't read."""
-    commands, failed = {command.name: command for command in recorded_commands()}, []
+    """DOCTOR-06: the commands rig holds a shim for and the ones the pins declare, and a failed check for each it can't
+    read or that another pin's plugin already has."""
+    pinned, failed = {pin["plugin"] for pin in pins}, []
+    commands = {command.name: command for command in recorded_commands()
+                if command.plugin in pinned or file_owner(command, []) == SHIM}
     for pin in pins:
         try:
             declared = declared_command(Path(pin["path"]), pin["plugin"])
@@ -4540,8 +4546,14 @@ def commands_to_check(pins: list[dict]) -> tuple[list[Command], list[Check]]:
             failed.append((False, f"{pin['plugin']}'s command doesn't switch with its pin: {problem}",
                            f"fix the checkout, or: rig unpin {pin['plugin']}"))
             continue
-        if declared:
-            commands.setdefault(declared.name, declared)
+        if declared is None:
+            continue
+        holder = commands.get(declared.name)
+        if holder is None or holder.plugin not in pinned:
+            commands[declared.name] = declared
+        elif holder.plugin != pin["plugin"]:
+            failed.append((False, f"{declared.name} switches with {holder.plugin}'s pin, so {pin['plugin']}'s doesn't",
+                           f"unpin one of them: rig unpin {holder.plugin}, or rig unpin {pin['plugin']}"))
     return list(commands.values()), failed
 
 
@@ -4621,13 +4633,15 @@ Commands:
   pin [<path|name>...]       use a local plugin checkout in place of the installed copy;
                              with no arguments, the checkout this folder is in; the
                              command the plugin ships switches with it
-  pins                       list the pins and how long each has been pinned
+  pins                       list the pins, how long each has been pinned, and the
+                             command it switches
   unpin [<path|name>...]     stop using a pinned checkout; with no arguments, the one
                              this folder is in
   install-cli                put rig on PATH with tab completion, and make claude run rig,
                              and grok and codex too when they're on PATH
-  doctor                     check the rig command, the claude function, and tab completion
-                             in a new zsh, then run Claude Code's doctor
+  doctor                     check the rig command, the claude function, tab completion,
+                             and the pinned plugins' commands in a new zsh, then run
+                             Claude Code's doctor
 
 Anything else goes to the tool: its subcommands run unchanged, and its options and
 a prompt start a session with the default rigs. `rig` alone launches the one tool

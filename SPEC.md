@@ -892,7 +892,7 @@ without `.git`, as plugin `<name>@rig-pins`, with Claude Code's mods
 > record of, and `rig-pins` keeps a pin's hook trust and plugin data apart from
 > the released copy's, as `--plugin-dir` does in Claude Code. Codex turns a
 > plugin's `commands/` into skills when it installs one, not when it loads one,
-> so a pin's commands don't reach Codex.
+> so a pin's slash commands don't reach Codex.
 
 #### `CODEX-03`
 When a launch starts Codex, the system shall pass it a `-c plugins={…}` override
