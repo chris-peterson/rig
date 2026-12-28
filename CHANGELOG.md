@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - The picker and the rig editor underline the key to press in each action's
   name, such as the `t` in tool. Where no word starts with the key, it comes

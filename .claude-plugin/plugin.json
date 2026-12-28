@@ -1,6 +1,6 @@
 {
   "name": "rig",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Switch Claude Code, Grok Build, or Codex between named groups of plugins, and pin your local plugin checkouts in while you develop them.",
   "author": {
     "name": "chris-peterson"
