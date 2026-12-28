@@ -1812,11 +1812,12 @@ def write_pins(pins: list[dict]) -> CommandNotes:
     return sync_commands(pins, former)
 
 
-# PIN-21..27: a plugin's command is the CLI its plugin.yml declares as `cli: invoke:`, the block shipyard documents
+# PIN-21..29: a plugin's command is the CLI its plugin.yml declares as `cli: invoke:`, the block shipyard documents
 # CLIs from. rig puts a shim for it in ~/.local/bin that sources ~/.rig/commands/<command>, a few lines of sh rig
 # rewrites as the pins change, so choosing the copy costs the command one file read and no file on PATH changes.
 SHIM_HEAD = "#!/bin/sh\n# rig's shim for "
 RECORD_HEAD = "# rig: "
+COMPLETION_MARK = "# rig: a pinned checkout's completion; unpinning puts back the file this replaced\n"
 COMMAND_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
 PLUGIN_WRAPPER = re.compile(r'#![^\n]*\n+exec (?:[\w./-]+ )?"(/[^"$`\\]+)" "\$@"\s*')
 SHIM, ABSENT, OWN, FOREIGN = "shim", "absent", "own", "foreign"  # who wrote the command's file in ~/.local/bin
@@ -1826,6 +1827,7 @@ class Command(NamedTuple):
     name: str
     plugin: str
     invoke: str  # as a copy of the plugin last declared it, its paths relative to the plugin's root
+    completions: str = ""  # PIN-28: the command line that prints its zsh completion, as declared
 
 
 class CommandNotes(NamedTuple):
@@ -1875,7 +1877,7 @@ def declared_command(root: Path, plugin: str) -> Command | None:
     if not COMMAND_NAME.fullmatch(name):
         raise CommandProblem(f"{display(path)} names its command {name!r}, which can't be a file name on PATH")
     entry_point(root, invoke)
-    return Command(name, plugin, invoke)
+    return Command(name, plugin, invoke, str(cli.get("completions") or ""))
 
 
 def installed_root(plugin: str) -> Path | None:
@@ -1987,8 +1989,50 @@ def replace_file(path: Path, text: str, mode: int) -> None:
     fresh.replace(path)
 
 
+def completion_file(name: str) -> Path:
+    return COMPLETION_DIR / f"_{name}"
+
+
+def completion_text(command: Command, root: Path) -> str:
+    """PIN-28: the zsh completion the copy of the plugin at root prints, marked as rig's under its #compdef line."""
+    argv, _ = entry_point(root, command.completions)
+    try:
+        result = subprocess.run(argv, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                errors="replace", timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CommandProblem(f"`{command.completions}` didn't run in {display(root)}: {error}") from None
+    first, _, rest = result.stdout.partition("\n")
+    if result.returncode or not first.startswith("#compdef "):
+        raise CommandProblem(f"`{command.completions}` printed no zsh completion in {display(root)}")
+    return f"{first}\n{COMPLETION_MARK}{rest}"
+
+
+def sync_completion(command: Command, pin: dict | None) -> bool:
+    """PIN-28, PIN-29: hold the pinned checkout's completion in the command's completion file, keeping the file it
+    replaces, or put that one back. True when the checkout's took the place of another file, or of none."""
+    path = completion_file(command.name)
+    kept = rig_home() / "completions" / path.name
+    ours = path.is_file() and not path.is_symlink() and COMPLETION_MARK in path.read_text(errors="replace")
+    if pin and command.completions:
+        text = completion_text(command, Path(pin["path"]))
+        if not ours and (path.exists() or path.is_symlink()):
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            path.replace(kept)
+        make_zsh_dir(path.parent)
+        replace_file(path, text, 0o644)
+        return not ours
+    held = kept.exists() or kept.is_symlink()
+    if ours and held:
+        kept.replace(path)
+    elif ours:
+        path.unlink()
+    elif held:
+        kept.unlink()
+    return False
+
+
 def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
-    """PIN-21..26: bring each pinned plugin's command, and each one rig still holds a shim for, in line with the pins.
+    """PIN-21..29: bring each pinned plugin's command, and each one rig still holds a shim for, in line with the pins.
     `former` are the pins just taken away, whose checkouts a plugin's own wrapper may still run."""
     changed, problems = [], []
     pinned = {pin["plugin"]: pin for pin in pins}
@@ -2002,6 +2046,7 @@ def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
                 commands[command.name] = command
             else:
                 command_record(command.name).unlink()
+                sync_completion(command, None)
         for plugin, pin in pinned.items():
             try:
                 declared = declared_command(Path(pin["path"]), plugin)
@@ -2017,6 +2062,11 @@ def sync_commands(pins: list[dict], former: list[dict] = ()) -> CommandNotes:
             pin, path = pinned.get(command.plugin), command_file(command.name)
             replace_file(command_record(command.name), record_text(command, pin), 0o644)
             owner = file_owner(command, checkouts(command))
+            try:
+                if sync_completion(command, None if owner == FOREIGN else pin):
+                    changed.append(f"new shells complete {command.name} from the checkout")
+            except CommandProblem as problem:
+                problems.append(f"{command.name}'s tab completion doesn't switch with its pin: {problem}")
             if owner == FOREIGN:
                 problems.append(f"{display(path)} isn't rig's, so {command.name} doesn't switch with the pin. "
                                 f"Remove it, then: rig pin {display(pin['path'])}")
@@ -4423,9 +4473,10 @@ def shell_probe(commands: list[Command] = ()) -> dict[str, str] | None:
     if not shutil.which("zsh"):
         return None
     probe = DOCTOR_PROBE + "".join(f'print -r -- "rig-doctor command-{command.name}=$(whence -p {command.name})"\n'
+                                   f'print -r -- "rig-doctor comp-{command.name}=$_comps[{command.name}]"\n'
                                    for command in commands)
     try:
-        result = subprocess.run(["zsh", "-ic", probe],capture_output=True, text=True,
+        result = subprocess.run(["zsh", "-ic", probe], capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL, timeout=30)
     except subprocess.TimeoutExpired:
         fail("a new interactive zsh didn't finish starting within 30 seconds; check ~/.zshrc.")
@@ -4589,8 +4640,23 @@ def check_command(command: Command, pins: list[dict], probe: dict[str, str]) -> 
     return True, f"{command.name} runs {which} {display(entry)}", ""
 
 
+def check_completion(command: Command, pin: dict, probe: dict[str, str]) -> Check:
+    """DOCTOR-07."""
+    path = completion_file(command.name)
+    try:
+        text = completion_text(command, Path(pin["path"]))
+    except CommandProblem as problem:
+        return (False, f"{command.name}'s tab completion doesn't switch with its pin: {problem}",
+                f"fix the checkout, or: rig unpin {command.plugin}")
+    if not path.is_file() or path.read_text(errors="replace") != text:
+        return False, f"{display(path)} isn't the pinned checkout's completion", FIX_INSTALL
+    if probe.get(f"comp-{command.name}") != path.name:
+        return False, f"compinit didn't register {command.name}'s completion", unregistered_completion_fix()
+    return True, f"zsh completes {command.name} from the pinned checkout", ""
+
+
 def cmd_doctor(args: list[str]) -> int:
-    """DOCTOR-01..06: check what a new zsh sees, then run Claude Code's doctor."""
+    """DOCTOR-01..07: check what a new zsh sees, then run Claude Code's doctor."""
     pins = read_pins()
     commands, unreadable = commands_to_check(pins)
     probe = shell_probe(commands)
@@ -4599,7 +4665,12 @@ def cmd_doctor(args: list[str]) -> int:
     else:
         checks = [check(probe) for check in
                   (check_rig_on_path, check_claude_runs_rig, check_rig_completion, check_claude_completion)]
-        checks += [*(check_command(command, pins, probe) for command in commands), *unreadable]
+        pinned = {pin["plugin"]: pin for pin in pins}
+        for command in commands:
+            checks.append(check_command(command, pins, probe))
+            if checks[-1][0] and command.completions and command.plugin in pinned:
+                checks.append(check_completion(command, pinned[command.plugin], probe))
+        checks += unreadable
     print("rig shell setup:")
     for ok, what, fix in checks:
         print(f"  {'✓' if ok else '✗'} {what}")

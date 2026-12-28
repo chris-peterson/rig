@@ -1850,8 +1850,85 @@ class Commands(RigCase):
         self.rig("pin", str(self.ckout))
         self.assertIn("(just now, command: b)", self.rig("pins").stdout)
 
+    def completing(self) -> Path:
+        """The checkout prints a completion; returns the file zsh reads it from."""
+        (self.ckout / "plugin.yml").write_text("cli:\n  invoke: sh tools/run.sh\n  completions: sh tools/complete.sh\n")
+        self.complete_with("checkout")
+        return self.home / ".zsh" / "completions" / "_b"
+
+    def complete_with(self, says: str) -> None:
+        (self.ckout / "tools" / "complete.sh").write_text(f"printf '#compdef b\\ncompadd {says}\\n'\n")
+
+    def test_pin_28_and_29_the_completion_follows_the_pin(self):
+        path = self.completing()
+        path.parent.mkdir(parents=True)
+        path.write_text("#compdef b\ncompadd installed\n")
+        self.assertIn("new shells complete b from the checkout", self.rig("pin", str(self.ckout)).stdout)
+        self.assertRegex(path.read_text(), r"\A#compdef b\n# rig: .*\ncompadd checkout\n\Z")
+        self.complete_with("edited")
+        self.assertNotIn("new shells", self.rig("-p", "hi").stderr)
+        self.assertIn("compadd edited", path.read_text())
+        self.assertEqual(self.rig("unpin", "b").returncode, 0)
+        self.assertEqual(path.read_text(), "#compdef b\ncompadd installed\n")
+        self.assertEqual(list((self.home / ".rig" / "completions").iterdir()), [])
+
+    def test_pin_28_a_completion_the_plugin_wrote_while_pinned_is_the_one_put_back(self):
+        path = self.completing()
+        self.rig("pin", str(self.ckout))
+        path.write_text("#compdef b\ncompadd newer\n")
+        self.rig("-p", "hi")
+        self.assertIn("compadd checkout", path.read_text())
+        self.rig("unpin", "b")
+        self.assertEqual(path.read_text(), "#compdef b\ncompadd newer\n")
+
+    def test_pin_29_with_no_completion_before_the_pin_none_is_left(self):
+        path = self.completing()
+        self.rig("pin", str(self.ckout))
+        self.assertTrue(path.is_file())
+        (self.shims / "b").unlink()
+        self.rig("unpin", "b")
+        self.assertFalse(path.exists())
+
+    def test_pin_29_a_checkout_that_stops_declaring_one_gives_the_file_back(self):
+        path = self.completing()
+        self.rig("pin", str(self.ckout))
+        (self.ckout / "plugin.yml").write_text("cli:\n  invoke: sh tools/run.sh\n")
+        self.rig("-p", "hi")
+        self.assertFalse(path.exists())
+
+    def test_pin_28_a_command_that_prints_no_completion_leaves_the_file(self):
+        path = self.completing()
+        path.parent.mkdir(parents=True)
+        path.write_text("#compdef b\n")
+        for script in ("echo installed it\n", "printf '#compdef b\\n'; exit 1\n"):
+            (self.ckout / "tools" / "complete.sh").write_text(script)
+            result = self.rig("pin", str(self.ckout))
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("b's tab completion doesn't switch with its pin: `sh tools/complete.sh` printed no zsh "
+                          "completion", result.stderr)
+            self.assertEqual(self.b().stdout, "checkout\n")
+            self.rig("unpin", "b")
+            self.assertEqual(path.read_text(), "#compdef b\n")
+
+    def test_pin_28_a_command_that_does_not_switch_keeps_its_completion(self):
+        path = self.completing()
+        (self.shims / "b").write_text("mine")
+        self.rig("pin", str(self.ckout))
+        self.assertFalse(path.exists())
+
     def doctor(self) -> str:
         return self.rig("doctor").stdout
+
+    def test_doctor_07_checks_the_completion(self):
+        path = self.completing()
+        self.rig("pin", str(self.ckout))
+        self.assertIn("✗ compinit didn't register b's completion", self.doctor())
+        (self.home / ".zshrc").write_text("fpath=(~/.zsh/completions $fpath)\nautoload -Uz compinit && compinit -u\n")
+        self.assertIn("✓ zsh completes b from the pinned checkout\n", self.doctor())
+        path.write_text("#compdef b\n")
+        self.assertIn("✗ ~/.zsh/completions/_b isn't the pinned checkout's completion", self.doctor())
+        (self.ckout / "tools" / "complete.sh").write_text("exit 1\n")
+        self.assertIn("✗ b's tab completion doesn't switch with its pin", self.doctor())
 
     def test_doctor_06_checks_each_command(self):
         self.assertNotIn("b runs", self.doctor())

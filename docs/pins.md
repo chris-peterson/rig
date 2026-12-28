@@ -70,17 +70,24 @@ rig learns the command from the `cli:` block in the plugin's `plugin.yml`:
 cli:
   invoke: python3 scripts/widget   # what runs it; paths start at the plugin's root
   name: widget                     # optional; the plugin's name otherwise
+  completions: python3 scripts/widget completions --print   # optional; prints its zsh completion
 ```
 
 A plugin without that block pins as it always has. If your command is compiled,
 point `invoke` at the built file: rig runs whatever you last built.
+
+With `completions`, tab completion switches too. rig runs that command line in
+your checkout when you pin it and again at each launch, and writes what it
+prints to `~/.zsh/completions/_<command>`; shells you open afterwards use it.
+`rig unpin` puts back the file that was there before. The command line has to
+print the script, starting with its `#compdef` line, and not install it.
 
 The switch is a small file rig writes at `~/.local/bin/<command>`. If the
 plugin's own installer already put its wrapper there, rig replaces it, and does
 so again at the next launch if the installer writes it back while the plugin is
 pinned. Any other file of that name stays as it is, and rig tells you to remove
 it if you want the command to switch. `rig pins` names each pin's command, and
-`rig doctor` checks that each one runs.
+`rig doctor` checks that each one runs and that its completion is in place.
 
 The pin's choice holds in every shell on your machine, not only in sessions rig
 launches, so pinning a checkout means trusting its command wherever you type it.
