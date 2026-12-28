@@ -27,6 +27,7 @@ hooks:
   - event: Stop
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
     description: Picks up the events of background commands at the end of a turn.
+  # Keep last of relay.sh's entries: plugin.yml's summary of a script is its last entry's description.
   - event: SessionEnd
     command: 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/relay.sh"'
     description: Appends the bridge.ai events a session's shell commands print, background ones included, to ~/.rig/events.jsonl for Bridge to read.

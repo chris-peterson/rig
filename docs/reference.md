@@ -126,10 +126,12 @@ Bridge to show:
 {"time":"2026-12-22T21:08:57.062Z","tool":"codex","session":"01a2…","cwd":"/Users/me/src/widget","call":"exec-b9e5…","record":"/Users/me/.codex/sessions/…/rollout-….jsonl","key":"codes.bridgeai.anchor/cr.created","body":{"uri":"https://github.com/acme/widget/pull/8"}}
 ```
 
-`record` is the session's own transcript. A background command's events arrive
+`record` is the session's own transcript, or a subagent's where the subagent ran
+the command and the tool keeps one for it. A background command's events arrive
 the next time the session does something, or when the command finishes; in
-Codex, the next time the session does something after it finishes. rig drops
-events after seven days, and only you can read the file.
+Codex, the next time the session does something after it finishes. rig keeps at
+least the last seven days, dropping older events as new ones arrive, and only
+you can read the file.
 
 ## What a launch prints
 

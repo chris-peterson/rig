@@ -54,14 +54,16 @@ def events_in(lines):
             continue
         try:
             yield match.group(1), json.loads(match.group(2) or "{}", parse_constant=not_json)
-        except ValueError:
+        except (ValueError, RecursionError):  # the second from a body nested too deep to read
             continue
 
 
 def tool_of(hook):
-    """RELAY-03: the tool, by the fields only it sends. RIG_TOOL is no guide: a tool started from another tool's
-    session inherits that one's."""
-    return "grok" if "hookEventName" in hook else "codex" if "turn_id" in hook else "claude"
+    """RELAY-03: the tool, by the fields only it sends. Codex's SessionStart has no turn_id, but Codex alone runs this
+    on that event. RIG_TOOL is no guide: a tool started from another tool's session inherits that one's."""
+    if "hookEventName" in hook:
+        return "grok"
+    return "codex" if "turn_id" in hook or hook.get("hook_event_name") == "SessionStart" else "claude"
 
 
 def record_of(hook):
@@ -93,7 +95,8 @@ def new_lines(path, offset, last=False):
 
 
 class Relay:
-    """The relay file and one session's state, both changed only while the lock is held (RELAY-09)."""
+    """The relay file and one session's state (one record's, in Codex), both changed only while the lock is held
+    (RELAY-09)."""
 
     def __init__(self, hook):
         self.hook = hook
@@ -105,7 +108,9 @@ class Relay:
         home = Path.home() / ".rig"
         self.file = home / "events.jsonl"
         self.folder = home / "relay"
-        self.state_file = self.folder / f"{self.session}.json"
+        # A Codex subagent's hooks name its own record but its parent's session, so each record keeps its own offset.
+        record = hook.get("transcript_path") if self.tool == "codex" else None
+        self.state_file = self.folder / f"{Path(record).stem if record else self.session}.json"
         self.records = []
 
     def run(self):
@@ -129,8 +134,12 @@ class Relay:
 
     def add(self, lines, call, record, cwd, when=None):
         for key, body in events_in(lines):
-            self.records.append({"time": when or stamp(self.now), "tool": self.tool, "session": self.session,
-                                 "cwd": cwd, "call": call, "record": record, "key": key, "body": body})
+            entry = {"time": when or stamp(self.now), "tool": self.tool, "session": self.session, "cwd": cwd,
+                     "call": call, "record": record, "key": key, "body": body}
+            try:
+                self.records.append(json.dumps(entry, separators=(",", ":")).encode() + b"\n")
+            except RecursionError:  # a body can be nested too deep to write but not to read
+                continue
 
     def claude_or_grok(self, state):
         """RELAY-06, RELAY-07: the call's events, from its output or the file that holds the whole of it, then what
@@ -212,7 +221,7 @@ class Relay:
         if oldest and self.older(oldest, KEEP + SLACK):
             self.trim()
             torn = False
-        data = b"".join(json.dumps(record, separators=(",", ":")).encode() + b"\n" for record in self.records)
+        data = b"".join(self.records)
         handle = os.open(self.file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             os.write(handle, b"\n" + data if torn else data)
@@ -238,7 +247,7 @@ class Relay:
 
 
 def main():
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(0))  # dying by the signal would have bash report it
     signal.alarm(SECONDS)
     Relay(json.load(sys.stdin.buffer)).run()
 

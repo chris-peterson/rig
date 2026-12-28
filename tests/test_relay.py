@@ -216,15 +216,33 @@ class Codex(RelayCase):
 
     def test_relay_08_a_resumed_sessions_past_is_not_relayed(self):
         self.codex_ran("exec-old", CREATED)
-        self.hook(self.codex("SessionStart", turn_id="t"), codex=True)
+        start = self.codex("SessionStart", source="resume")
+        del start["turn_id"]  # Codex sends none on this event
+        self.hook(start, codex=True)
         self.codex_ran("exec-new", PUSHED)
         self.hook(self.codex("Stop"), codex=True)
         self.assertEqual([r["call"] for r in self.relayed()], ["exec-new"])
+
+    def test_relay_08_a_subagents_record_is_read_apart_from_its_parents(self):
+        self.codex_ran("exec-parent", CREATED)
+        self.hook(self.codex("Stop"), codex=True)
+        self.record = self.record.with_name("subagent.jsonl")
+        self.codex_ran("exec-sub", PUSHED)
+        self.codex_ran("exec-long", "x" * 1000)
+        self.hook(self.codex("Stop"), codex=True)
+        self.assertEqual([(r["call"], r["session"]) for r in self.relayed()], [("exec-parent", "c1"), ("exec-sub", "c1")])
 
     def test_relay_08_falls_back_to_the_hooks_output(self):
         self.record.write_text('{"payload":{"item":{"type":"CommandExecution"}}}\nnot json "CommandExecution"\n')
         self.hook(self.codex(tool_use_id="exec-1", tool_response=CREATED), codex=True)
         self.assertEqual(self.keys(), ["anchor/cr.created"])
+
+    def test_relay_01_a_body_nested_too_deep_doesnt_stop_the_rest(self):
+        for depth in (985, 990, 995, 20000):
+            self.codex_ran(f"exec-{depth}", 'codes.bridgeai.a/b.c {"x":' + "[" * depth + "]" * depth + "}")
+        self.codex_ran("exec-after", PUSHED)
+        self.hook(self.codex("Stop"), codex=True)
+        self.assertEqual(self.file.read_text().count('"exec-after"'), 1)
 
     def test_codex_11_the_installed_plugin_names_hooks_codex_can_read(self):
         manifest = json.loads((REPO / ".codex-plugin/plugin.json").read_text())
@@ -294,9 +312,10 @@ class File(RelayCase):
         with (self.states / "lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             started = time.monotonic()
-            subprocess.run(["bash", str(REPO / "hooks/relay.sh")], input=compact(self.claude_output(PUSHED)), text=True,
-                           env=self.env, check=True, capture_output=True, timeout=15)
+            run = subprocess.run(["bash", str(REPO / "hooks/relay.sh")], input=compact(self.claude_output(PUSHED)),
+                                 text=True, env=self.env, check=True, capture_output=True, timeout=15)
         self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual((run.stdout, run.stderr), ("", ""))
         self.assertEqual(self.relayed(), [])
 
 
