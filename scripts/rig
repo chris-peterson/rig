@@ -792,7 +792,7 @@ def confirmation(current: Plan, rows: list[str]) -> tuple[str, str | None]:
     if current.missing:
         lines.append(f"installs at launch: {', '.join(current.missing)}")
         rows_named += [row for row in rows if row in current.missing]
-    lines.append("Enter on a row changes it; g goes, q cancels.")
+    lines.append("Enter on a row changes it; g goes, c cancels.")
     return "\n".join(lines), next((row for row in rows_named if row), None)
 
 
@@ -2366,7 +2366,46 @@ def load_theme() -> dict[str, dict[str, str]]:
 
 THEME = load_theme()
 DRACULA, TOOL_COLORS = THEME["colors"], THEME["tools"]  # TOOL-09: TOOL_COLORS outlines the picker in the tool's color
+KEY_STYLE = "bold underline"
 MUTED, FIXED, NOTE, WARN = (DRACULA.get(name) for name in ("muted", "fixed", "annotation", "modify"))
+
+
+def shortcut(key: str, action: str) -> tuple[str, str, str]:
+    """LAUNCH-20: an action's name around its key: the key as the letter that starts a word of the name (`edit
+    rigs`, `save and quit`), else in front of it (`space toggle`)."""
+    at = re.search(rf"\b{re.escape(key)}", action) if len(key) == 1 and key.isalpha() else None
+    return (action[:at.start()], key, action[at.end():]) if at else ("", key, f" {action}")
+
+
+def button_label(key: str, action: str) -> str:
+    """LAUNCH-20: a button's label as markup, drawn as the footers draw an action. A button's text is bold, so a key
+    in front of the name stands out by the name not being."""
+    before, key, after = shortcut(key, action)
+    return f"[b]{key}[/][not b]{after}[/]" if after.startswith(" ") else f"{before}[b u]{key}[/]{after}"
+
+
+def shortcut_footer():
+    """LAUNCH-20: Textual's footer, each action drawn as `shortcut` splits it, its key bold, and underlined where
+    it's a letter of the name."""
+    from rich.text import Text
+    from textual.app import ComposeResult
+    from textual.widgets import Footer
+    from textual.widgets._footer import FooterKey
+
+    class ShortcutKey(FooterKey):
+        def render(self) -> Text:
+            before, key, after = shortcut(self.key_display, self.description)
+            text = Text.assemble(" ", before, (key, "bold" if after.startswith(" ") else KEY_STYLE), after, " ")
+            text.stylize_before(self.rich_style)
+            return text
+
+    class ShortcutFooter(Footer):
+        def compose(self) -> ComposeResult:
+            for item in super().compose():
+                yield ShortcutKey(item.key, item.key_display, item.description, item.action,
+                                  disabled=item.has_class("-disabled"), tooltip=item.tooltip or "")
+
+    return ShortcutFooter()
 
 
 def use_theme(app) -> None:
@@ -2463,7 +2502,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
     from textual.geometry import Region
     from textual.screen import ModalScreen
     from textual.widget import Widget
-    from textual.widgets import Button, DirectoryTree, Footer, Static, Tab, Tabs
+    from textual.widgets import Button, DirectoryTree, Static, Tab, Tabs
 
     names = [rig["name"] for rig in columns]
     tools = list(tools or [AGENT])
@@ -2489,8 +2528,8 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     Binding("left", "across(-1)", show=False), Binding("right", "across(1)", show=False),
                     Binding("h", "across(-1)", show=False), Binding("l", "across(1)", show=False),
                     Binding("tab", "cycle(1)", show=False), Binding("shift+tab", "cycle(-1)", show=False),
-                    Binding("space", "activate", "Toggle"), Binding("enter", "activate", show=False),
-                    Binding("p", "pin", "Pin")]
+                    Binding("space", "activate", "toggle"), Binding("enter", "activate", show=False),
+                    Binding("p", "pin", "pin")]
 
         def __init__(self):
             super().__init__(id="graph")
@@ -2612,7 +2651,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         and shift+tab move across them, and down, j, enter, or space go down to the graph."""
 
         BINDINGS = [Binding("tab", "next_tab", show=False), Binding("shift+tab", "previous_tab", show=False),
-                    Binding("down", "choose", "Rigs"), Binding("j", "choose", show=False),
+                    Binding("down", "choose", "rigs"), Binding("j", "choose", show=False),
                     Binding("enter", "choose", show=False), Binding("space", "choose", show=False)]
 
         def action_choose(self) -> None:
@@ -2647,7 +2686,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
         def render(self) -> Text:
             lit = self.lit
-            return Text.assemble((" g ", "bold"), "Go ", (tool_name(self.app.tool), "bold"), " ",
+            return Text.assemble(" ", ("g", KEY_STYLE), "o ", (tool_name(self.app.tool), "bold"), " ",
                                  (">" * lit, f"bold {DRACULA['background']}"),
                                  (">" * (COUNTDOWN_CELLS - lit), MUTED), " 🚀 ")
 
@@ -2657,10 +2696,11 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
 
     class PinDialog(ModalScreen):
         """PIN-13: one pin's checkout, age, and whether it loads, with Unpin the default, a button that takes
-        the plugin out of the launch or puts it in, and one that loads the checkout or skips it; escape or the ✕
-        closes it."""
+        the plugin out of the launch or puts it in, and one that loads the checkout or skips it, each on its key too;
+        escape or the ✕ closes it."""
 
-        BINDINGS = [Binding("escape", "close", "Close")]
+        BINDINGS = [Binding("escape", "close", "close"), Binding("u", "press('unpin')", "unpin"),
+                    Binding("l", "press('toggle')", "leave out or load"), Binding("c", "press('pin-load')", "checkout")]
 
         def __init__(self, plugin_id: str):
             super().__init__()
@@ -2672,7 +2712,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
             buttons = self.buttons()
             # A button is its label, a cell of padding and of border on each side, at least 16 wide, and a cell of
             # margin on each side (#pin-buttons Button); the details wrap to whatever width is left.
-            row = sum(max(cells(label) + 4, 16) + 2 for label, _ in buttons)
+            row = sum(max(cells("".join(shortcut(key, action))) + 4, 16) + 2 for key, action, _ in buttons)
             with Vertical(id="dialog") as dialog:
                 dialog.styles.width = max(cells(display(pin["path"])), 40, row) + 6
                 with Horizontal(id="pin-head"):
@@ -2680,18 +2720,17 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     yield Static("✕", id="pin-close")
                 yield Static(self.details(), id="pin-details")
                 with Horizontal(id="pin-buttons"):
-                    for label, id in buttons:
-                        yield Button(label, variant="error" if id == "unpin" else "default", id=id)
+                    for key, action, id in buttons:
+                        yield Button(button_label(key, action), variant="error" if id == "unpin" else "default", id=id)
 
-        def buttons(self) -> list[tuple[str, str]]:
-            """Each button's label and id: Unpin, then the plugin's toggle, then the checkout's."""
-            buttons = [("Unpin", "unpin")]
+        def buttons(self) -> list[tuple[str, str, str]]:
+            """Each button's key, action, and id: unpin, then the plugin's toggle, then the checkout's."""
+            buttons = [("u", "unpin", "unpin")]
             if "@" in self.plugin_id:
                 loaded = self.plugin_id in self.app.current.sources
-                buttons.append(("Leave out" if loaded else "Load", "toggle"))
+                buttons.append(("l", "leave out" if loaded else "load", "toggle"))
             if not self.offer.locked:
-                skip = "Skip for this launch" if self.offer.live else "Skip checkout"
-                buttons.append((skip if self.app.load(self.offer) else "Load checkout", "pin-load"))
+                buttons.append(("c", "skip checkout" if self.app.load(self.offer) else "load checkout", "pin-load"))
             return buttons
 
         def details(self) -> Text:
@@ -2724,15 +2763,21 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 self.app.unpin(self.offer.pin)
             self.dismiss()
 
+        def action_press(self, id: str) -> None:
+            for button in self.query(f"#{id}").results(Button):
+                button.press()
+
         def action_close(self) -> None:
             self.dismiss()
 
     class LiveWarning(ModalScreen):
         """PIN-07: the one warning for the pins this launch skips because it starts in or above their checkouts:
-        OK, enter, or escape keeps them skipped, and g goes with them skipped; Ignore loads their checkouts anyway."""
+        ok, on o, enter, or escape, keeps them skipped, and g goes with them skipped; ignore, on i, loads their
+        checkouts anyway; c cancels the launch."""
 
-        BINDINGS = [Binding("escape", "close", "Close"), Binding("g", "app.launch", "Go", show=False),
-                    Binding("q", "app.cancel", "Cancel", show=False)]
+        BINDINGS = [Binding("escape", "close", "close"), Binding("o", "press('keep')", "ok"),
+                    Binding("i", "press('ignore')", "ignore"), Binding("g", "app.launch", "go", show=False),
+                    Binding("c", "app.cancel", "cancel", show=False)]
 
         def __init__(self, offers: list[PinOffer]):
             super().__init__()
@@ -2753,8 +2798,8 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                      "that loads it runs on the files it edits, and its results can be unpredictable. This session "
                      f"skips {'it' if one else 'them'}:\n", WARN), *body), id="pin-details")
                 with Horizontal(id="pin-buttons"):
-                    yield Button("OK", variant="primary", id="keep")
-                    yield Button("Ignore (use inline version anyway)", id="ignore")
+                    yield Button(button_label("o", "ok"), variant="primary", id="keep")
+                    yield Button(button_label("i", "ignore (use inline version anyway)"), id="ignore")
 
         def on_mount(self) -> None:
             self.query_one("#keep", Button).focus()
@@ -2765,6 +2810,9 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                     self.app.pin_choices[offer.pin["path"]] = True
                 self.app.show()
             self.dismiss()
+
+        def action_press(self, id: str) -> None:
+            self.query_one(f"#{id}", Button).press()
 
         def action_close(self) -> None:
             self.dismiss()
@@ -2779,7 +2827,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         """PIN-18: pick the checkout to pin for a plugin rig couldn't find one for; p or Pin pins the folder under
         the cursor, refused when it holds no plugin manifest or another plugin's; escape or the ✕ closes it."""
 
-        BINDINGS = [Binding("p", "pin", "Pin"), Binding("escape", "close", "Close")]
+        BINDINGS = [Binding("p", "pin", "pin"), Binding("escape", "close", "close")]
 
         def __init__(self, plugin_id: str, why: str):
             super().__init__()
@@ -2796,7 +2844,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 yield Folders(Path.home(), id="folders")
                 yield Static(id="browse-refused")
                 with Horizontal(id="pin-buttons"):
-                    yield Button("Pin this folder", variant="primary", id="pin-folder")
+                    yield Button(button_label("p", "pin this folder"), variant="primary", id="pin-folder")
 
         def on_mount(self) -> None:
             self.query_one(Folders).focus()
@@ -2837,10 +2885,10 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
         LAYOUT = layout
         ENABLE_COMMAND_PALETTE = False
         SUSPENDED_SCREEN_CLASS = "-suspended"
-        BINDINGS = [Binding("g", "launch", "Go", show=False), Binding("shift+enter", "launch", show=False),
-                    Binding("e", "edit", "Edit rigs"),
-                    Binding("q", "cancel", "Cancel"), Binding("escape", "escape", show=False),
-                    *([Binding("t", "next_tool", "Tool")] if len(tools) > 1 else [])]
+        BINDINGS = [Binding("g", "launch", "go", show=False), Binding("shift+enter", "launch", show=False),
+                    Binding("e", "edit", "edit rigs"),
+                    Binding("c", "cancel", "cancel"), Binding("escape", "escape", show=False),
+                    *([Binding("t", "next_tool", "tool")] if len(tools) > 1 else [])]
         CSS = f"""
         Screen.picker {{ border: round $border; border-title-align: center; border-title-color: $text; }}
         /* A dialog's screen shows the toasts as well, so the screen beneath hides its own: Textual draws both. */
@@ -2889,7 +2937,7 @@ def select_app(plan_for, columns: list[dict], installed: list[str], pins: list[d
                 yield Picker()
             yield Static(f"sandbox: {'on' if sandbox else 'off'}", id="sandbox")
             with Horizontal(id="bar"):
-                yield Footer()
+                yield shortcut_footer()
                 yield Rocket()
 
         def on_mount(self) -> None:
@@ -3334,7 +3382,7 @@ class RigEdits:
     def make_default(self, name: str) -> None:
         """EDITOR-06: add the rig to the ones a launch naming no rig uses, or take it out."""
         if name == BASE:
-            raise Refused(f"{BASE} is built in and loads in every launch; d adds other rigs to it.")
+            raise Refused(f"{BASE} is built in and loads in every launch; space adds other rigs to it.")
         if name in self.default:
             self.default.remove(name)
         else:
@@ -3458,14 +3506,14 @@ def editor_app(edits: RigEdits):
     from textual.binding import Binding
     from textual.containers import Horizontal, Vertical
     from textual.screen import ModalScreen, Screen
-    from textual.widgets import Button, Footer, Input, Label, SelectionList, Static, Tree
+    from textual.widgets import Button, Input, Label, SelectionList, Static, Tree
     from textual.widgets.selection_list import Selection
 
     class RigDialog(ModalScreen):
         """A rig's name; dismisses with the name, or None. `renaming` is the rig's current name, which the new
         name may keep."""
 
-        BINDINGS = [Binding("escape", "cancel", "Cancel")]
+        BINDINGS = [Binding("escape", "cancel", "cancel")]
 
         def __init__(self, title: str, name: str | None, renaming: str | None = None):
             super().__init__()
@@ -3477,8 +3525,8 @@ def editor_app(edits: RigEdits):
                 yield Input(value=self.suggested or "", placeholder="rig name", id="name")
                 yield Static("", id="dialog-error")
                 with Horizontal(id="dialog-buttons"):
-                    yield Button("OK", variant="primary", id="ok")
-                    yield Button("Cancel", id="cancel")
+                    yield Button(button_label("enter", "ok"), variant="primary", id="ok")
+                    yield Button(button_label("esc", "cancel"), id="cancel")
 
         def on_input_submitted(self) -> None:
             self.submit()
@@ -3505,16 +3553,16 @@ def editor_app(edits: RigEdits):
     class SaveOnQuit(ModalScreen):
         """EDITOR-09: dismisses with "save", "discard", or None to go back to editing."""
 
-        BINDINGS = [Binding("q", "answer('save')", "Save and quit"), Binding("d", "answer('discard')", "Discard"),
-                    Binding("escape", "answer(None)", "Back")]
+        BINDINGS = [Binding("q", "answer('save')", "save and quit"), Binding("d", "answer('discard')", "discard"),
+                    Binding("escape", "answer(None)", "back")]
         AUTO_FOCUS = None
 
         def compose(self) -> ComposeResult:
             with Vertical(id="dialog"):
                 yield Label("Save the changes before quitting?", id="dialog-title")
                 with Horizontal(id="dialog-buttons"):
-                    yield Button("Save (q)", variant="primary", id="save")
-                    yield Button("Discard (d)", variant="error", id="discard")
+                    yield Button(button_label("q", "save and quit"), variant="primary", id="save")
+                    yield Button(button_label("d", "discard"), variant="error", id="discard")
 
         def on_button_pressed(self, event: Button.Pressed) -> None:
             self.dismiss(event.button.id)
@@ -3525,7 +3573,7 @@ def editor_app(edits: RigEdits):
     class PluginList(SelectionList):
         """One box of plugins, naming space in the footer; the arrow keys and j/k carry on into the box above or below."""
 
-        BINDINGS = [Binding("space", "select", "Toggle"), Binding("enter", "nothing", show=False),
+        BINDINGS = [Binding("space", "select", "toggle"), Binding("enter", "nothing", show=False),
                     Binding("j", "cursor_down", show=False), Binding("k", "cursor_up", show=False)]
 
         def action_nothing(self) -> None:
@@ -3553,9 +3601,9 @@ def editor_app(edits: RigEdits):
             above.highlighted = above.option_count - 1
 
     class RigList(Tree):
-        """The rigs pane: a click selects a rig, and a double-click opens it for editing."""
+        """The rigs pane: a click selects a rig, a double-click opens it for editing, and space makes it a default."""
 
-        BINDINGS = [Binding("enter", "nothing", show=False),
+        BINDINGS = [Binding("space", "screen.make_default", "load by default"), Binding("enter", "nothing", show=False),
                     Binding("j", "cursor_down", show=False), Binding("k", "cursor_up", show=False)]
 
         def on_mount(self) -> None:
@@ -3566,15 +3614,14 @@ def editor_app(edits: RigEdits):
 
     class Editor(Screen):
         BINDINGS = [
-            Binding("n", "new_rig", "New rig"),
-            Binding("f2", "edit", "Rename"),
-            Binding("d", "make_default", "Default"),
-            Binding("greater_than_sign", "move_down", "Pull"),
-            Binding("less_than_sign", "move_up", "Push"),
-            Binding("r", "rules", "Rules"),
-            Binding("x", "delete", "Delete"),
-            Binding("s", "save", "Save"),
-            Binding("q", "leave", "Quit"),
+            Binding("n", "new_rig", "new rig"),
+            Binding("f2", "edit", "rename"),
+            Binding("greater_than_sign", "move_down", "pull"),
+            Binding("less_than_sign", "move_up", "push"),
+            Binding("r", "rules", "rules"),
+            Binding("d", "delete", "delete"),
+            Binding("s", "save", "save"),
+            Binding("q", "leave", "quit"),
             Binding("escape", "clear_message", show=False),
         ]
 
@@ -3589,14 +3636,14 @@ def editor_app(edits: RigEdits):
             with Horizontal():
                 rigs = RigList("rigs", id="rigs")
                 rigs.show_root = False
-                rigs.border_title = "rigs  ★ default"
+                rigs.border_title = "rigs  ★ loads by default"
                 yield rigs
                 with Vertical(id="plugin-pane"):
                     yield PluginList(id="base-plugins")
                     yield Static("+", id="plus")
                     yield PluginList(id="plugins")
                     yield Static(id="rules")
-            yield Footer()
+            yield shortcut_footer()
 
         def say(self, message: str, severity: str = "information") -> None:
             """Show one message at a time, replacing the one before it."""
@@ -3664,11 +3711,15 @@ def editor_app(edits: RigEdits):
             if ((kind in ("draft", "heading") and key >= len(edits.drafts()))
                     or (kind == "rig" and key not in edits.order())):
                 self.current = ("rig", BASE)
-            self.call_after_refresh(self.restore_cursor)
+            self.restore_cursor()
             self.show_plugins(keep)
 
         def restore_cursor(self) -> None:
+            """Put the cursor back on the current rig, at once: later, it would undo a key pressed since. A row has no
+            line until the tree lays its rows out, and the cursor sent to one goes to base instead; reading last_line
+            lays them out."""
             tree = self.query_one("#rigs", Tree)
+            tree.last_line
             for node in tree.root.children:
                 if node.data == self.current:
                     tree.move_cursor(node)
@@ -3711,13 +3762,13 @@ def editor_app(edits: RigEdits):
             listing.border_subtitle = ""
             if kind == "heading":
                 listing.border_title = "suggestions"
-                listing.border_subtitle = "select one: s saves it as a rig, x dismisses it"
+                listing.border_subtitle = "select one: s saves it as a rig, d dismisses it"
                 listing.add_options([Selection(plugin_cell(p, edits.pinned), p, False, disabled=True)
                                      for _, plugins in edits.drafts() for p in plugins])
                 return
             if kind == "draft":
                 suggested, plugins = edits.drafts()[key]
-                listing.border_title = f"draft: {suggested} (s saves it as a rig, x dismisses it)"
+                listing.border_title = f"draft: {suggested} (s saves it as a rig, d dismisses it)"
                 listing.add_options([Selection(plugin_cell(p, edits.pinned), p, True, disabled=True) for p in plugins])
                 return
             if key == FULL:

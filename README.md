@@ -5,7 +5,10 @@ your local plugin checkouts in while you develop them.
 
 → **[Docs](https://chris-peterson.github.io/rig)**
 
-![The rig picker: plugins down the side, rigs across the top, the rigs this launch loads ticked](docs/resources/picker.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/resources/picker.svg">
+  <img src="docs/resources/picker.gif" alt="The rig picker: space turns the data rig on, so its two plugins load too, and space again turns it off">
+</picture>
 
 Claude Code loads every plugin you've enabled into every session, so each one
 costs context whether or not the work needs it, and a skill meant for one job

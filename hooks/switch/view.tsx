@@ -248,7 +248,7 @@ function graphView(kit: Kit, model: PaneModel): RenderElement {
         <Button key={KEYS.SWITCH} plain hotkey="g" onPress={kit.actions.switchRigs}>
           Go 🚀
         </Button>
-        <Button key={KEYS.CANCEL} plain hotkey="q" onPress={kit.actions.cancel}>
+        <Button key={KEYS.CANCEL} plain hotkey="c" onPress={kit.actions.cancel}>
           Cancel
         </Button>
       </Box>

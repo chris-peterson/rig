@@ -8,7 +8,10 @@ calls for: `infra` for the Terraform repo, `web` for the frontend, both for a
 change that spans them. A `claude` launched in a folder picks up the rigs that
 fit that folder on its own.
 
-![The rig picker: plugins down the side, rigs across the top, the rigs this launch loads ticked](resources/picker.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="resources/picker.svg">
+  <img src="resources/picker.gif" alt="The rig picker: space turns the data rig on, so its two plugins load too, and space again turns it off">
+</picture>
 
 **[Install rig](/getting-started)**
 

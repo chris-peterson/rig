@@ -53,9 +53,9 @@ another plugin's, is refused with the reason. A plugin in a subfolder of its
 repo is pinned at that subfolder.
 
 Toggling a pinned plugin's row opens its pin: its checkout, its age, and
-whether it loads. `enter` (or *Unpin*) unpins it for this launch and the ones
-after; the other buttons take the plugin out of this launch or put it in, and
-load the checkout or use the installed copy.
+whether it loads. `enter` or `u` unpins it for this launch and the ones after;
+`l` takes the plugin out of this launch or puts it in, and `c` loads the
+checkout or uses the installed copy.
 
 ## A plugin's command
 
@@ -123,8 +123,9 @@ results. So that launch skips the pin, for that session only: the installed
 copy loads where there is one, and the pin stays in place for the next launch.
 
 When the pin would otherwise load, the launch stops at the picker first, even a
-plain `claude`, with one warning naming the pin. OK, enter, escape, or `g`
-keeps it skipped; **Ignore (use inline version anyway)** loads the checkout.
+plain `claude`, with one warning naming the pin. **ok** (`o`),
+enter, escape, or `g` keeps it skipped; **ignore (use inline version anyway)**
+(`i`) loads the checkout; `c` cancels the launch.
 A checkout loading this way is marked ❗ in place of 📌. A launch with no one at
 the terminal to ask, such as `claude -p`, skips it.
 

@@ -23,7 +23,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-KEYS = {"space": b" ", "tab": b"\t", "enter": b"\r", "escape": b"\x1b", "down": b"\x1b[B", "s": b"s", "q": b"q", "d": b"d", "e": b"e", "x": b"x", "g": b"g", "h": b"h", "l": b"l", "t": b"t"}
+KEYS = {"space": b" ", "tab": b"\t", "enter": b"\r", "escape": b"\x1b", "down": b"\x1b[B", "s": b"s", "q": b"q", "c": b"c", "d": b"d", "e": b"e", "x": b"x", "g": b"g", "h": b"h", "l": b"l", "t": b"t"}
 ALT_SCREEN = b"\x1b[?1049h"
 SGR = re.compile(r"\x1b\[[0-9;]*m")  # colors, taken out of a pty's text unless a test asks for them
 
@@ -411,7 +411,7 @@ class Rigs(RigCase):
 
     def test_install_01_missing_plugin_refused_on_cancel(self):
         self.write_installed("a@m")
-        status, output = self.rig_tty("--select", keys=["q"])
+        status, output = self.rig_tty("--select", keys=["c"])
         self.assertNotEqual(status, 0)
         self.assertIn("launch cancelled", output)
         self.assertEqual(self.claude_calls(), [])
@@ -1430,7 +1430,7 @@ class Pins(RigCase):
 
     def test_launch_05_folder_above_a_loading_pin_opens_the_picker(self):
         self.rig("pin", str(self.ckout))
-        status, output = self.rig_tty("claude", keys=["q"], cwd=self.home / "src")
+        status, output = self.rig_tty("claude", keys=["c"], cwd=self.home / "src")
         self.assertNotEqual(status, 0, output)
         self.assertIn(ALT_SCREEN.decode(), output)
         self.assertEqual(self.claude_calls(), [])
@@ -2161,14 +2161,14 @@ class Setup(RigCase):
 
     def test_shell_05_bare_rig_opens_setup_without_rigs(self):
         self.settings(FLAT_SETTINGS)
-        status, output = self.rig_tty(keys=["s", "q", "q"])
+        status, output = self.rig_tty(keys=["s", "q", "c"])
         self.assertIn("launch cancelled", output)
         self.assertEqual(self.config()["rigs"]["base"]["plugins"], ["a@m", "b@m", "c@n", "d@n", "e@o"])
         self.assertEqual(self.claude_calls(), [])
 
     def test_shell_05_bare_rig_opens_the_picker_once_rigs_exist(self):
         self.write_rigs("rigs:\n  base: {plugins: [a@m]}\n")
-        status, output = self.rig_tty(keys=["q"])
+        status, output = self.rig_tty(keys=["c"])
         self.assertNotEqual(status, 0, output)
         self.assertIn("launch cancelled", output)
         self.assertNotIn("usage: rig", output)
@@ -2533,6 +2533,25 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             self.assertIs(app.screen.focused, listing)
             self.assertEqual(listing.get_option_at_index(listing.highlighted).value, "a@m")
 
+    async def test_editor_04_a_toggle_keeps_the_rig_selected(self):
+        """The rig stays selected after a toggle in either box, so the next key lands on it too: d deletes it."""
+        for tabs, plugin in ((["tab"], "a@m"), (["tab", "tab"], "c@n")):
+            with self.subTest(plugin=plugin):
+                edits = self.existing()
+                app, running = self.running(edits)
+                async with running as pilot:
+                    await pilot.pause()
+                    await pilot.press("down", *tabs)
+                    await pilot.pause()
+                    await pilot.press("space")
+                    await pilot.pause()
+                    self.assertIn(plugin, edits.rigs["api"])
+                    self.assertEqual(app.screen.current, ("rig", "api"))
+                    self.assertEqual(app.screen.query_one("#plugins").border_title, "api")
+                    await pilot.press("d")
+                    await pilot.pause()
+                    self.assertNotIn("api", edits.rigs)
+
     async def test_editor_03_j_and_k_move_as_down_and_up(self):
         app, running = self.running(self.existing())
         async with running as pilot:
@@ -2601,14 +2620,14 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             self.assertIn("c@n", edits.rigs["base"])
             self.assertIn("space", [binding.key for binding in type(listing).BINDINGS if binding.show])
 
-    async def test_editor_14_x_dismisses_a_draft_for_good(self):
+    async def test_editor_14_d_dismisses_a_draft_for_good(self):
         edits = self.rig.RigEdits(None, ENABLED, [], INSTALLED)
         edits.toggle("base", "e@o", False)
         app, running = self.running(edits)
         async with running as pilot:
             await pilot.pause()
             app.screen.query_one("#rigs").focus()
-            await pilot.press("down", "down", "x", "s")
+            await pilot.press("down", "down", "d", "s")
             await pilot.pause()
             self.assertEqual(self.rows(app), [("rig", "base"), ("rig", "full")])
         self.assertEqual(self.saved()["dismissed"], ["e@o", "f@o"])
@@ -2619,7 +2638,7 @@ class Editor(unittest.IsolatedAsyncioTestCase):
         app, running = self.running(self.existing())
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("x", "f2", "x")
+            await pilot.press("d", "f2", "d")
             await pilot.pause()
             self.assertEqual(len(app._notifications), 1)
 
@@ -2627,7 +2646,7 @@ class Editor(unittest.IsolatedAsyncioTestCase):
         app, running = self.running(self.existing())
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("x")
+            await pilot.press("d")
             await pilot.pause()
             self.assertEqual(len(app._notifications), 1)
             await pilot.press("escape")
@@ -2720,12 +2739,22 @@ class Editor(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(self.rules_box(app)[1].splitlines()[0], "- path: ~/src/web/")
 
+    async def test_editor_17_a_move_made_as_the_file_is_taken_up_stands(self):
+        app, running = self.running(self.existing())
+        async with running as pilot:
+            await pilot.pause()
+            app.screen.rebuild()
+            app.screen.query_one("#rigs").action_cursor_down()
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual(app.screen.current, ("rig", "api"))
+
     async def test_editor_17_unsaved_changes_are_kept_and_the_change_named(self):
         self.rig.save_config(three_rigs())
         app, running = self.running(self.rig.RigEdits(self.rig.load_config(), self.NAMED, [], self.NAMED))
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("down", "d")
+            await pilot.press("down", "space")
             await pilot.pause()
             config = three_rigs()
             config["rigs"]["web"]["rules"] = [{"path": "~/src/web/"}]
@@ -2841,16 +2870,31 @@ class Editor(unittest.IsolatedAsyncioTestCase):
         async with running as pilot:
             await pilot.pause()
             app.screen.query_one("#rigs").focus()
-            await pilot.press("down", "d")
+            await pilot.press("down", "space")
             await pilot.pause()
-        self.assertEqual(edits.default, ["web", "api"])
+            self.assertEqual(edits.default, ["web", "api"])
+            await pilot.press("space")
+            await pilot.pause()
+        self.assertEqual(edits.default, ["web"])
+
+    async def test_editor_07_d_deletes_the_selected_rig_and_x_does_nothing(self):
+        edits = self.existing()
+        app, running = self.running(edits)
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.press("down", "x")
+            await pilot.pause()
+            self.assertIn("api", edits.rigs)
+            await pilot.press("d")
+            await pilot.pause()
+        self.assertNotIn("api", edits.rigs)
 
     async def test_editor_07_refusals_shown(self):
         edits = self.existing()
         app, running = self.running(edits)
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("x")
+            await pilot.press("d")
             await pilot.pause()
             self.assertIn("base", edits.rigs)
             self.assertIn("can't be deleted", str(list(app._notifications)[0].message))
@@ -3000,7 +3044,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.notice.splitlines(), [
                 "📌 outside isn't in these rigs, so its checkout loads only if you choose it.",
                 "installs at launch: z@m",
-                "Enter on a row changes it; g goes, q cancels."])
+                "Enter on a row changes it; g goes, c cancels."])
             self.assertEqual([n.message for n in app._notifications], [self.notice])
             self.assertEqual(type(app.screen).__name__, "LiveWarning")
             details = str(app.screen.query_one("#pin-details").render())
@@ -3041,7 +3085,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(type(app.screen).__name__, "PinDialog")
             inside = app.screen.query_one("#pin-buttons").content_region
             labels = {button.id: str(button.label) for button in app.screen.query("Button")}
-            self.assertEqual(labels, {"unpin": "Unpin", "toggle": "Leave out", "pin-load": "Load checkout"})
+            self.assertEqual(labels, {"unpin": "unpin", "toggle": "leave out", "pin-load": "load checkout"})
             for button in app.screen.query("Button"):
                 self.assertEqual(button.region.intersection(inside), button.region, button.id)
 
@@ -3055,6 +3099,42 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertIn("❗ = live checkout", self.legend(app))
             await pilot.press("g")
         self.assertEqual(self.choices(app), {"inrig": True, "here": True, "outside": False})
+
+    async def test_pin_07_the_warnings_keys(self):
+        for key, choice in (("i", True), ("o", False)):
+            with self.subTest(key=key):
+                app, running = self.running(confirm=True)
+                async with running as pilot:
+                    await pilot.pause()
+                    await pilot.press(key)
+                    await pilot.pause()
+                    self.assertNotEqual(type(app.screen).__name__, "LiveWarning")
+                    await pilot.press("g")
+                self.assertEqual(self.choices(app), {"inrig": True, "here": choice, "outside": False})
+
+    async def test_pin_13_the_dialogs_keys(self):
+        def underlined(app) -> dict[str, str]:
+            return {b.id: "".join(b.label.plain[s.start:s.end] for s in b.label.spans if "u" in str(s.style).split())
+                    for b in app.screen.query("Button")}
+        app, running = self.running()
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.press("down", "down", "down", "enter")
+            await pilot.pause()
+            self.assertEqual(underlined(app), {"unpin": "u", "toggle": "l", "pin-load": "c"})
+            await pilot.press("c")
+            await pilot.pause()
+            self.assertTrue(app.load(app.offer("here@m")))
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.press("l")
+            await pilot.pause()
+            self.assertEqual(app.current.removed, ["here@m"])
+            await pilot.press("enter")
+            await pilot.pause()
+            await pilot.press("u")
+            await pilot.pause()
+            self.assertIsNone(app.offer("here@m"))
 
     async def test_pin_07_g_on_the_warning_goes_with_the_checkout_skipped(self):
         app, running = self.running(confirm=True)
@@ -3111,7 +3191,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             colors = [app.screen.styles.border_top, app.query_one("#scroll").styles.border_top]
             self.assertEqual(colors, [("round", Color.parse("#d97757"))] * 2)
             self.assertEqual(app.query_one("#launch").styles.background, Color.parse("#d97757"))
-            self.assertIn("Go Claude Code", app.query_one("#launch").render().plain)
+            self.assertIn("go Claude Code", app.query_one("#launch").render().plain)
             for key in ["down", "j", "enter", "space"]:
                 tabs().focus()
                 await pilot.press(key)
@@ -3124,7 +3204,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.press("j", "k")
             await pilot.pause()
             self.assertIs(app.focused, tabs())
-            await pilot.press("q")
+            await pilot.press("c")
 
     async def test_launch_10_e_on_the_tool_tabs_leaves_for_the_editor_with_the_tool_chosen(self):
         app, running = self.running(tools=["claude", "codex", "grok"], tool="claude", detected=True)
@@ -3140,8 +3220,8 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         async with running as pilot:
             await pilot.pause()
             self.assertIs(app.focused, app.query_one("#graph"))
-            self.assertIn("Go Codex", app.query_one("#launch").render().plain)
-            await pilot.press("q")
+            self.assertIn("go Codex", app.query_one("#launch").render().plain)
+            await pilot.press("c")
 
     async def test_tool_09_one_tool_shows_alone_read_only_marked_detected(self):
         app, running = self.running(tools=["codex"], tool="codex", detected=True)
@@ -3161,11 +3241,11 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.tabs(app), ["Claude Code"])
             self.assertTrue(app.query_one("#sandbox").display)
 
-    async def test_launch_05_q_cancels(self):
+    async def test_launch_05_c_cancels(self):
         app, running = self.running(confirm=True)
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("q")
+            await pilot.press("c")
         self.assertIsNone(app.return_value)
 
     async def test_launch_17_escape_takes_the_message_away_then_cancels(self):
@@ -3188,7 +3268,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         pins = [{"plugin": "inrig", "path": "/src/inrig", "pinned_at": "2026-01-01T00:00:00+00:00"}]
         current = self.rig.plan([], self.RIGS, set(self.INSTALLED), pins, Path("/elsewhere"))
         self.assertEqual(self.rig.confirmation(current, ["a@m", "inrig@m"]),
-                         ("Enter on a row changes it; g goes, q cancels.", None))
+                         ("Enter on a row changes it; g goes, c cancels.", None))
 
     async def test_launch_07_the_graph_with_full_and_the_pins(self):
         app, running = self.running()
@@ -3259,7 +3339,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(graph.column, column)
             await pilot.press("j", "l")
             self.assertEqual((graph.row, graph.column), (self.rig.RIGS, column))
-            await pilot.press("q")
+            await pilot.press("c")
 
     async def test_launch_07_keys_toggle_rigs_and_never_reach_base(self):
         app, running = self.running()
@@ -3331,12 +3411,12 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             await pilot.press("down", "down", "down", "enter")
             await pilot.pause()
-            self.assertEqual(str(app.screen.query_one("#pin-load").label), "Load checkout")
+            self.assertEqual(str(app.screen.query_one("#pin-load").label), "load checkout")
             self.assertIn("launching in or above this checkout", str(app.screen.query_one("#pin-details").render()))
             await pilot.click("#pin-load")
             await pilot.press("enter")
             await pilot.pause()
-            self.assertEqual(str(app.screen.query_one("#pin-load").label), "Skip for this launch")
+            self.assertEqual(str(app.screen.query_one("#pin-load").label), "skip checkout")
             await pilot.press("escape")
             await pilot.press("down", "down", "enter")
             await pilot.pause()
@@ -3387,7 +3467,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("enter")
                 await pilot.pause()
                 self.assertIn("the a plugin isn't installed", said().stderr)
-                await pilot.press("q")
+                await pilot.press("c")
 
     async def test_pin_18_the_browser_pins_only_the_rows_plugin(self):
         home = Path(self._tmp.name)
@@ -3426,12 +3506,43 @@ class Picker(unittest.IsolatedAsyncioTestCase):
             await pilot.press("right", "space", "e")
         self.assertEqual(app.return_value, ("edit", ["full"], [], []))
 
+    def test_launch_20_a_key_is_a_letter_of_the_action_or_in_front_of_it(self):
+        for key, action, drawn in (("t", "tool", ("", "t", "ool")), ("e", "edit rigs", ("", "e", "dit rigs")),
+                                   ("q", "save and quit", ("save and ", "q", "uit")),
+                                   ("c", "cancel", ("", "c", "ancel")), ("d", "delete", ("", "d", "elete")),
+                                   ("e", "delete", ("", "e", " delete")), ("space", "toggle", ("", "space", " toggle")),
+                                   (">", "pull", ("", ">", " pull"))):
+            with self.subTest(key=key, action=action):
+                self.assertEqual(self.rig.shortcut(key, action), drawn)
+
+    async def test_launch_20_the_footers_underline_the_keys(self):
+        def drawn(app) -> dict[str, str]:
+            """Each footer action as it reads, with the letters it underlines."""
+            texts = [key.render() for key in app.screen.query("FooterKey")]
+            return {text.plain.strip(): "".join(text.plain[span.start:span.end] for span in text.spans
+                                                if "underline" in str(span.style)) for text in texts}
+        app, running = self.running(tools=["claude", "codex"], tool="claude")
+        async with running as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual({k: v for k, v in drawn(app).items() if k in ("tool", "edit rigs", "cancel")},
+                             {"tool": "t", "edit rigs": "e", "cancel": "c"})
+            await pilot.press("q")
+            await pilot.pause()
+            self.assertTrue(app.is_running, "q is no key of the picker's")
+        editor = self.rig.editor_app(self.rig.RigEdits(three_rigs(), ["a@m"], [], ["a@m"]))
+        async with editor.run_test(size=(110, 30)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            self.assertEqual({k: v for k, v in drawn(editor).items() if k in ("save", "delete", "f2 rename")},
+                             {"save": "s", "delete": "d", "f2 rename": ""})
+
     async def test_launch_13_the_rocket_at_the_end_of_the_footer_launches(self):
         app, running = self.running()
         async with running as pilot:
             await pilot.pause()
             rocket, footer = app.query_one("#launch"), app.query_one("Footer")
-            self.assertTrue(str(rocket.render()).startswith(" g Go "))
+            self.assertTrue(str(rocket.render()).startswith(" go "))
             self.assertIn("🚀", str(rocket.render()))
             self.assertEqual(rocket.region.right, footer.region.right + rocket.region.width)
             self.assertEqual(rocket.region.y, footer.region.y)
@@ -3575,7 +3686,7 @@ class Picker(unittest.IsolatedAsyncioTestCase):
         app, running = self.running()
         async with running as pilot:
             await pilot.pause()
-            await pilot.press("q")
+            await pilot.press("c")
         self.assertIsNone(app.return_value)
 
 
@@ -3914,7 +4025,7 @@ class Grok(RigCase):
 
     def test_switch_09_cancel_resumes_the_rigs_in_use(self):
         self.env.update(RIG_TEST_SWITCH_TO="pick", RIG_TEST_RIG=str(RIG))
-        status, output = self.rig_tty("grok", keys=["q"])
+        status, output = self.rig_tty("grok", keys=["c"])
         self.assertEqual(status, 0, output)
         self.assertIn("switch cancelled", output)
         self.assertNotIn("launch cancelled", output)

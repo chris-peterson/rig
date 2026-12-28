@@ -29,7 +29,10 @@ PATH:
   Code, Codex, Grok Build.
 - **None**: rig stops, naming the commands it looked for.
 
-![The picker with a tab for each tool on PATH](resources/picker-tools.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="resources/picker-tools.svg">
+  <img src="resources/picker-tools.gif" alt="The picker's tool tabs: t moves from Claude Code to Codex, to Grok Build, and back">
+</picture>
 
 With more than one tool and no terminal to ask at, as in a script, rig stops and
 names `rig claude`, `rig codex`, and so on; name the tool there. The same goes

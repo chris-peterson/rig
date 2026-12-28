@@ -75,7 +75,7 @@ check-generated:
     {{shipyard}} generate
     git --no-pager diff --stat
 
-# render the picker and the rig editor to docs/resources/*.svg, in rig's Dracula theme
+# render the picker and the rig editor to docs/resources/: SVG stills, and GIFs of the keys at work (needs Google Chrome)
 [group('utilities')]
 screenshots:
-    @uv run --quiet --with pyyaml --with textual python dev/screenshots.py
+    @uv run --quiet --with pyyaml --with textual --with playwright --with pillow python dev/screenshots.py

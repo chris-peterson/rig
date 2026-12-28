@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+- The picker and the rig editor underline the key to press in each action's
+  name, such as the `t` in tool. Where no word starts with the key, it comes
+  first, as in `f2 rename`. The buttons in their dialogs do the same, and each
+  now has a key.
+- Changed key mappings:
+  - `c` cancels the picker and `/rig` (was `q`)
+  - `d` deletes a rig or dismisses a draft in `rig setup` (was `x`)
+  - `space` on a rig in `rig setup` makes it a default, ★ (was `d`)
 - `/rig:install-rig` offers to install [uv](https://docs.astral.sh/uv/), which
   rig runs through, when you don't have it: with Homebrew or uv's own
   installer, whichever you pick. Then it goes on to set up rig.
+- Fixed: turning a plugin on or off in `rig setup` could switch you from the rig
+  you were editing to `base`.
 
 ## 1.3.0
 

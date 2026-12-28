@@ -231,13 +231,14 @@ When the user creates a rig, the system shall ask for its name, refusing a
 name another rig has.
 
 #### `EDITOR-06`
-When the user marks a rig as a default, the system shall add it to the rigs a
-launch naming no rig uses, or take it out when it is one already, showing the
-rigs such a launch loads.
+When the user presses space on a rig, the system shall make it a default, one
+of the rigs a launch naming no rig uses, or stop it being one, marking the
+defaults ★ and showing the rigs such a launch loads.
 
 #### `EDITOR-07`
-If the user deletes or renames the base rig or `full`, then the system shall
-refuse, saying why.
+When the user presses `d` on a rig, the system shall delete it; if the user
+deletes or renames the base rig or `full`, then the system shall refuse, saying
+why.
 
 #### `EDITOR-08`
 When the user saves, the system shall write the rigs to the rig definitions
@@ -268,7 +269,7 @@ rig, and when the user presses `<` on a plugin, put it on the base rig and take
 it out of the selected rig.
 
 #### `EDITOR-14`
-When the user presses `x` on a draft, the system shall dismiss it, and stop
+When the user presses `d` on a draft, the system shall dismiss it, and stop
 offering its plugins as a draft once the rigs are saved.
 
 #### `EDITOR-15`
@@ -333,8 +334,9 @@ When a launch starts inside a pinned checkout or in a folder above it, the
 system shall skip that pin for the launch, loading the installed copy where one
 is, and note `skipped` on its line of the launch summary. When such a launch
 opens the picker and a pin it skips would otherwise load, the system shall show
-one warning naming each such pin, where OK, enter, escape, or `g` keeps them
-skipped and `Ignore (use inline version anyway)` loads their checkouts. While a
+one warning naming each such pin, where `ok` (`o`), enter, escape, or `g` keeps
+them skipped, `ignore (use inline version anyway)` (`i`) loads their checkouts,
+and `c` cancels the launch. While a
 pin loads whose checkout the launch starts in or above, the system shall mark it
 ❗ in place of 📌 in the picker and its legend, and warn in its dialog that the
 session runs on the files it edits. The switch pane shall leave these marks and
@@ -378,9 +380,9 @@ in its place.
 #### `PIN-13`
 When the user toggles a pinned plugin's row in the picker, the system shall
 show the pin's checkout, when it was pinned, and whether it loads, unpinning it
-on enter or Unpin, taking the plugin out of the launch or putting it in on a
-second button, loading the checkout or skipping it on a third, and closing on
-escape or a click on its ✕.
+on enter or `u`, taking the plugin out of the launch or putting it in on a
+second button or `l`, loading the checkout or skipping it on a third or `c`, and
+closing on escape or a click on its ✕.
 
 #### `PIN-14`
 When the user runs `rig pin` or `rig unpin` with no arguments, the system shall
@@ -552,7 +554,7 @@ cursor on a rig's name or a plugin's row that the arrow keys, `h`, `j`, `k`,
 toggling what the cursor is on with space or enter, a rig other than the base
 rig toggling on a click on its name or anywhere in its column, a plugin
 toggling on a click on its name, launching on `g`,
-Shift+Enter, or a click on the footer's 🚀, and refusing the launch on `q`.
+Shift+Enter, or a click on the footer's 🚀, and refusing the launch on `c`.
 
 #### `LAUNCH-09`
 When the user chooses `full` in the picker, the system shall take away the other
@@ -579,7 +581,7 @@ When a launch's rigs include `full`, the system shall describe it as all of its
 plugins, naming the ones taken out, in place of the rigs.
 
 #### `LAUNCH-13`
-The picker shall end its footer with a `g Go` 🚀 launch item, animated unless
+The picker shall end its footer with a `go` 🚀 launch item, animated unless
 Textual's animations are off, that launches on a click.
 
 #### ~~`LAUNCH-14`~~
@@ -620,6 +622,12 @@ supply that message as context for the assistant's first reply.
 > conversation, and Codex, which runs `SessionStart` hooks with the first turn,
 > shows it above the first reply (checked against Grok Build 1.0.100 and Codex
 > 0.172.0, 2026-12-02).
+
+#### `LAUNCH-20`
+The footers of the picker and the rig editor, and the buttons of their dialogs,
+shall tie each action to its key:
+where a word of the action's name starts with the key, by underlining that
+letter, and otherwise by putting the key in front of the name.
 
 #### `LAUNCH-19`
 Where LAUNCH-02's summary goes to a terminal and `NO_COLOR` is not set, the
@@ -669,7 +677,7 @@ with a toast ending in ✕ naming each pin PIN-07 skips that would otherwise
 load and whether its checkout loads, and `h`, `j`, `k`, and `l` buttons that move its
 cursor as the arrow keys move the picker's; it shall record the switch and exit Claude Code on
 `g`, or, when the picks are what the session already loads, close and keep the
-session, and close without a switch on escape or `q`. The pane shall name each
+session, and close without a switch on escape or `c`. The pane shall name each
 plugin without its marketplace unless two rows share the name, stagger the rig
 names over as few rows as fit when the pane is too narrow for them on one, and
 ask a docked seat for no more width than two such rows take. Against what the

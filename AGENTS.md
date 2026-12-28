@@ -44,7 +44,7 @@ just check            # claude plugin validate, as the projection job runs it
 just generate         # regenerate plugin.json and docs/ from plugin.yml and the sources
 just check-generated  # generate, then show what it wrote
 just docs             # render the docsify site and serve it locally
-just screenshots      # re-render docs/resources/ after a change to the picker or editor
+just screenshots      # re-render docs/resources/ (stills and GIFs) after a change to the picker or editor
 ```
 
 The recipes run shipyard straight from its git ref via `uvx`, so there is
@@ -65,7 +65,7 @@ hooks/relay.sh, relay.py the event relay: bridge.ai events from shell commands i
 .codex-plugin/           Codex's manifest, skill, and hooks.json (by hand: Codex can't read hooks/hooks.json)
 tests/                   unittest suite; a test covering a requirement names its ID
 dev/demo.py              what `just demo` runs
-dev/screenshots.py       what `just screenshots` runs: the docs' SVGs of the picker and editor
+dev/screenshots.py       what `just screenshots` runs: the docs' SVGs and GIFs of the picker and editor
 theme.yml                rig's colors: scripts/rig reads it; `just theme` writes the pane's and the docs' copies
 dev/theme.py             what `just theme` runs: hooks/switch/theme.ts and docs/colors.md from theme.yml
 SPEC.md / STATUS.md      rig's requirements and their coverage

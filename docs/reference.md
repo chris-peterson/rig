@@ -42,15 +42,15 @@ folder, newest first, each with its title.
 
 | Key | Does |
 | --- | --- |
-| arrows, `h` `j` `k` `l`, `tab` | move the cursor between the rigs' names and the plugins' rows |
+| arrows, `h` `j` `k` `l`, `tab`, `shift+tab` | move the cursor between the rigs' names and the plugins' rows |
 | `space`, `enter`, click | toggle what the cursor is on: a rig, or one plugin; on a pinned plugin, open its pin |
 | click in a rig's column | toggle the rig |
 | `p` | pin the plugin on the cursor's row, or open its pin |
 | `e` | open the rig editor, then come back, from the graph or the tool tabs |
-| `t`, click a tab | choose the next tool, when the launch offers more than one |
+| `t`, click a tab | choose the next tool, when the launch offers more than one; on the tool tabs, so do `right` and `tab`, and `left` and `shift+tab` go back |
 | `down`, `j`, `enter`, `space` on the tool tabs | move down to the graph; `up` or `k` from the rigs' names goes back |
 | `g`, `shift+enter`, the 🚀 | launch, or in `/rig`, switch |
-| `q` | cancel |
+| `c` | cancel |
 | `escape` | close the message on show, else cancel |
 
 | Mark | Means |
@@ -72,15 +72,15 @@ pin the rigs don't settle), a toast says what and the cursor starts on its row.
 | Key | Does |
 | --- | --- |
 | arrows, `j` `k`, click | move |
-| `space`, click | toggle the highlighted plugin in the selected rig; in the `base` box, move it into the selected rig |
-| `tab` | move between the rigs and the plugins |
+| `space`, click on a plugin | toggle the plugin in the selected rig; in the `base` box, move it into the selected rig |
+| `tab`, `shift+tab` | move between the rigs and the plugins |
 | `n` | new rig |
 | `F2`, double-click | rename the selected rig |
-| `d` | add the selected rig to the defaults, or take it out |
+| `space` on a rig | make it a [default](/rigs#shaping-your-rigs), one a launch naming no rig loads on top of `base` (★), or stop |
 | `>` | put the highlighted plugin in the selected rig, taking it off `base` |
 | `<` | put the highlighted plugin on `base`, taking it out of the selected rig |
 | `r` | edit the selected rig's [rules](/rigs#rigs-that-pick-themselves-folder-rules) in your editor |
-| `x` | delete the selected rig, or dismiss the selected draft for good; `base` and `full` stay |
+| `d` | delete the selected rig, or dismiss the selected draft for good; `base` and `full` stay |
 | `s` | save to `~/.rig/rigs.yml`; on a draft, name it to make it a rig, saved with your next `s` |
 | `q` | quit; with unsaved changes, asks first: `q` saves and quits, `d` discards, `escape` goes back |
 | `escape` | close the message on show |

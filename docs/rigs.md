@@ -33,14 +33,18 @@ plugins is normal; you combine them at launch rather than building one rig per
 combination.
 
 `rig setup` opens the rig editor: your rigs on the left, from `base` at the top
-to `full` at the bottom, and the selected rig's plugins on the right.
+to `full` at the bottom, and the selected rig's plugins on the right. To change a
+rig, select it, toggle its plugins with space, and save with `s`:
 
-![The rig editor](resources/setup.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="resources/setup.svg">
+  <img src="resources/setup.gif" alt="The rig editor: space adds the widget plugin to the data rig, and s saves it">
+</picture>
 
 Every rig other than `base` and `full` shows as two boxes, `base` + the rig.
 Toggle a plugin in the `base` box and it moves down into the rig; `>` does the
 same for any plugin, and `<` moves the highlighted plugin onto `base`. A ★
-marks the default rigs, the ones a launch adds when it names none (`d` toggles
+marks the default rigs, the ones a launch adds when it names none (`space` toggles
 it), and the bottom of the rigs pane shows what a plain `claude` launches. The
 [reference](/reference#rig-setup) lists every key.
 
@@ -113,9 +117,13 @@ terminal's equivalent) to edit `rigs.yml` directly.
 
 `rig` alone, or `--select` with any launch, opens a picker before the tool
 starts, with the tool's tab across the top (see
-[Choosing the tool](/tools#choosing-the-tool)):
+[Choosing the tool](/tools#choosing-the-tool)). Space turns the rig under the
+cursor on or off for this launch:
 
-![The picker with base, infra, and web loading](resources/picker.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="resources/picker.svg">
+  <img src="resources/picker.gif" alt="The rig picker: space turns the data rig on, so its two plugins load too, and space again turns it off">
+</picture>
 
 The rigs run across the top and their plugins down the side, with a 📌 in front
 of each pinned plugin. A ✓ under a rig's name means the launch loads it, and

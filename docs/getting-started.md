@@ -70,7 +70,7 @@ a draft. Press `s` on a draft to name it, which makes it a rig; `s` again saves.
 file separates its `enabledPlugins` entries with blank lines, each group
 becomes a draft; otherwise each marketplace does.
 
-Press `d` on a rig to make it a default, one a plain `claude` adds on top of
+Press `space` on a rig to make it a default, one a plain `claude` adds on top of
 base (★ marks them). Press `s` to save to `~/.rig/rigs.yml`, then `q` to go on
 to the launch. Quitting without saving stops the launch, and the next one opens
 setup again.
