@@ -10,6 +10,8 @@ fit that folder on its own.
 
 ![The rig picker: plugins down the side, rigs across the top, the rigs this launch loads ticked](resources/picker.svg)
 
+**[Install rig](/getting-started)**
+
 ## Why you'd want it
 
 **Every plugin costs every session something.** Before you type anything, a

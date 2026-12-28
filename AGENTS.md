@@ -56,6 +56,7 @@ the writer for what lands.
 ```text
 plugin.yml               canonical descriptor: manifest, marketplace entry, docs previews
 scripts/rig              the CLI, one Python file run through `uv run --script`; holds the zsh completion
+scripts/install.sh       what /rig:install-rig runs: offers uv when it's missing, then `rig install-cli`
 scripts/trial-off.sh     what `just trial-off` runs: reinstalls the CLI from the newest plugin build
 commands/install-rig.md  the bootstrap that puts `rig` on PATH
 hooks/switch.ts          the mod behind /rig: the picker in a pane, then `rig switch` and an exit

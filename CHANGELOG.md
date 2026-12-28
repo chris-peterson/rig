@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `/rig:install-rig` offers to install [uv](https://docs.astral.sh/uv/), which
+  rig runs through, when you don't have it: with Homebrew or uv's own
+  installer, whichever you pick. Then it goes on to set up rig.
+
 ## 1.3.0
 
 - Pinning a plugin now switches the command it puts on your PATH, too. With

@@ -5,5 +5,35 @@ your local plugin checkouts in while you develop them.
 
 → **[Docs](https://chris-peterson.github.io/rig)**
 
-Working on rig (repo layout, commands, how the generated files are written) is
-in [AGENTS.md](./AGENTS.md).
+![The rig picker: plugins down the side, rigs across the top, the rigs this launch loads ticked](docs/resources/picker.svg)
+
+Claude Code loads every plugin you've enabled into every session, so each one
+costs context whether or not the work needs it, and a skill meant for one job
+can trigger in another. rig lets you name a group of plugins once, as a **rig**,
+and launch with the rigs the work calls for. Each session gets its own set, and
+a rig can load by itself in the folders it fits.
+
+```bash
+claude                  # the base rig, plus the rigs that fit this folder
+rig use web infra       # base + web + infra
+rig                     # pick the rigs, then launch
+```
+
+## Install
+
+```bash
+claude plugin marketplace add chris-peterson/claude-marketplace
+claude plugin install rig@chris-peterson
+```
+
+Then run `/rig:install-rig` in a Claude Code session, which puts `rig` on your
+PATH and makes `claude` run it in new shells.
+
+rig turns off the plugins your Claude Code settings enable and loads your rigs
+instead; [Getting started](https://chris-peterson.github.io/rig/#/getting-started?id=before-you-adopt-it)
+says what that changes.
+
+## Working on rig
+
+The repo layout, commands, and how the generated files are written are in
+[AGENTS.md](./AGENTS.md).

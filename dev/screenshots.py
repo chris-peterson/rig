@@ -55,6 +55,15 @@ async def editor(rig, name: str, keys: list[str]) -> None:
     await shoot(app, name, keys)
 
 
+async def first_run(rig, name: str, keys: list[str]) -> None:
+    """The editor before any rig is saved: base holds what the settings enable, and each marketplace's other
+    plugins are a suggestion."""
+    enabled = RIGS["base"]["plugins"] + RIGS["web"]["plugins"]
+    others = ["terraform@infra-tools", "k8s@infra-tools", "notebooks@data-tools", "warehouse@data-tools"]
+    app = rig.editor_app(rig.RigEdits(None, enabled, [], enabled + others))
+    await shoot(app, name, keys)
+
+
 async def shoot(app, name: str, keys: list[str]) -> None:
     async with app.run_test(size=SIZE) as pilot:
         await pilot.pause()
@@ -74,6 +83,7 @@ async def main() -> None:
         await picker(rig, "picker", ["web"], ["right", "space"])
         await picker(rig, "picker-tools", ["web"], [], tools=["claude", "codex", "grok"], tool="claude")
         await editor(rig, "setup", ["down", "down"])
+        await first_run(rig, "first-run", [])
 
 
 if __name__ == "__main__":

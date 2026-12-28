@@ -1122,8 +1122,17 @@ checkout.
 When the user runs `/rig:install-rig`, the system shall install rig's zsh
 completion, add to `~/.zshrc` only the lines that load it and rig's shell
 functions that aren't there already, and warn when the folder that holds `rig`
-isn't on PATH; if `uv` isn't on PATH, then it shall refuse the install, naming
-`uv`.
+isn't on PATH; if `rig install-cli` runs with no `uv` on PATH, then it shall
+refuse the install, naming `uv`.
+
+#### `SHELL-09`
+When the user runs `/rig:install-rig` and `uv` isn't on PATH, the system shall
+offer to install it, with Homebrew where `brew` is on PATH or with uv's own
+installer, and shall go on with rig's install once uv is in place; it shall
+install neither uv nor rig until the user chooses.
+
+> Rationale: rig runs through uv, and someone installing a Claude Code plugin
+> may not have it. The tool is theirs, so they pick where it comes from.
 
 ### `TAB`
 Tab completion

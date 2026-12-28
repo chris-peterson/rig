@@ -928,6 +928,69 @@ class Shell(RigCase):
         self.assertIn("uv is not on PATH", result.stderr)
         self.assertFalse((self.home / ".local" / "bin" / "rig").exists())
 
+    def bootstrap(self, *args: str, tools: dict[str, str]) -> subprocess.CompletedProcess:
+        """Run scripts/install.sh with only the system's folders and these stand-in tools on PATH, each logging its
+        call. The stand-ins mean no test can install anything for real."""
+        for name, body in tools.items():
+            (self.bin / name).write_text(f'#!/bin/sh\necho {name} "$@" >> "{self.home}/calls"\n{body}\n')
+            (self.bin / name).chmod(0o755)
+        return subprocess.run(["/bin/bash", str(RIG.parent / "install.sh"), *args], capture_output=True, text=True,
+                              env={**self.env, "PATH": f"{self.bin}:/usr/bin:/bin"}, cwd=self.home,
+                              stdin=subprocess.DEVNULL)
+
+    def stand_in_uv(self) -> Path:
+        """A uv that runs the script `uv run --quiet --script` names, for an installer to copy into place."""
+        uv = self.home / "stand-in-uv"
+        uv.write_text(f'#!/bin/sh\nshift 3\nexec "{sys.executable}" "$@"\n')
+        uv.chmod(0o755)
+        return uv
+
+    def calls(self) -> str:
+        log = self.home / "calls"
+        return log.read_text() if log.exists() else ""
+
+    def rig_installed(self) -> bool:
+        return (self.home / ".local" / "bin" / "rig").exists()
+
+    def test_shell_09_no_uv_offers_the_installs_and_changes_nothing(self):
+        result = self.bootstrap(tools={"curl": ""})
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("--uv astral", result.stdout)
+        self.assertNotIn("--uv brew", result.stdout)
+        result = self.bootstrap(tools={"curl": "", "brew": ""})
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("--uv brew", result.stdout)
+        self.assertEqual(self.calls(), "")
+        self.assertFalse(self.rig_installed())
+
+    def test_shell_09_homebrew_installs_uv_then_rig(self):
+        result = self.bootstrap("--uv", "brew", tools={"brew": f'cp "{self.stand_in_uv()}" "{self.bin}/uv"'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), "brew install uv\n")
+        self.assertTrue(self.rig_installed())
+
+    def test_shell_09_uvs_own_installer_then_rig(self):
+        installer = self.home / "installer"
+        installer.write_text(f'mkdir -p "$UV_INSTALL_DIR"\ncp "{self.stand_in_uv()}" "$UV_INSTALL_DIR/uv"\n')
+        result = self.bootstrap("--uv", "astral", tools={"curl": f'cp "{installer}" "$4"'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("https://astral.sh/uv/install.sh", self.calls())
+        self.assertTrue((self.home / ".local" / "bin" / "uv").exists())
+        self.assertTrue(self.rig_installed())
+
+    def test_shell_09_a_failed_uv_install_leaves_rig_uninstalled(self):
+        for how, tool in (("brew", "brew"), ("astral", "curl")):
+            with self.subTest(how):
+                self.assertNotEqual(self.bootstrap("--uv", how, tools={tool: "exit 1"}).returncode, 0)
+                self.assertFalse(self.rig_installed())
+
+    def test_shell_09_with_uv_on_path_installs_rig_at_once(self):
+        result = self.bootstrap(tools={"uv": f'exec "{self.stand_in_uv()}" "$@"', "brew": "", "curl": ""})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("brew", self.calls())
+        self.assertNotIn("curl", self.calls())
+        self.assertTrue(self.rig_installed())
+
     def test_install_cli_takes_no_arguments(self):
         result = self.rig("install-cli", "--claude")
         self.assertNotEqual(result.returncode, 0)

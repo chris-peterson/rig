@@ -2,8 +2,7 @@
 
 ## Install
 
-rig is a Claude Code plugin with a command-line tool inside it. It runs
-through [uv](https://docs.astral.sh/uv/), so uv must be on your PATH.
+rig is a Claude Code plugin with a command-line tool inside it.
 
 Install the plugin:
 
@@ -22,6 +21,9 @@ That puts `rig` on your PATH at `~/.local/bin/rig`, with zsh tab completion,
 and makes `claude` run rig in new shells, so the command you already type picks
 up your rigs. When a plugin update leaves the `rig` on your PATH behind, a
 session start tells you to run `/rig:install-rig` again.
+
+rig runs through [uv](https://docs.astral.sh/uv/). If you don't have it, the
+bootstrap offers to install it first, with Homebrew or uv's own installer.
 
 If another shell function already defines `claude` (a wrapper of your own),
 rig leaves it alone. Have that wrapper call `rig claude "$@"` where it called
@@ -58,7 +60,7 @@ enable today, so nothing goes missing on the first launch.
 Run `claude` or `rig` at a terminal. With no rigs yet, rig opens the rig editor
 before starting Claude Code:
 
-![The rig editor: rigs on the left, the selected rig's plugins on the right, its folder rules below](resources/setup.svg)
+![The rig editor on a first run: base and two suggestions on the left, base's plugins on the right](resources/first-run.svg)
 
 The **base** rig starts with the plugins your settings enable. Turn off the
 ones not every session needs; they're what your other rigs are for.
