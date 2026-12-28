@@ -30,7 +30,7 @@ PREFIX = b"codes.bridgeai."
 KEEP = timedelta(days=7)  # RELAY-05
 SLACK = timedelta(days=1)  # past KEEP before a trim, so the file is rewritten once a day at most
 SECONDS = 5  # RELAY-04: give up rather than hold a session up
-REMEMBERED = 200  # Codex call ids kept per session
+REMEMBERED = 200  # Codex call ids kept per record
 
 
 def stamp(when):
@@ -39,6 +39,13 @@ def stamp(when):
 
 def not_json(constant):
     raise ValueError(constant)
+
+
+def number(digits):
+    """Python before 3.11 turns any number of digits into an int, and the alarm can't interrupt a long one."""
+    if len(digits) > 4300:
+        raise ValueError("number too long")
+    return int(digits)
 
 
 def events_in(lines):
@@ -53,7 +60,7 @@ def events_in(lines):
         if not match:
             continue
         try:
-            yield match.group(1), json.loads(match.group(2) or "{}", parse_constant=not_json)
+            yield match.group(1), json.loads(match.group(2) or "{}", parse_constant=not_json, parse_int=number)
         except (ValueError, RecursionError):  # the second from a body nested too deep to read
             continue
 
@@ -67,9 +74,10 @@ def tool_of(hook):
 
 
 def record_of(hook):
-    """RELAY-02: the record that holds the call: the subagent's own in Claude Code, which reports its parent's. Links
-    are resolved, since a launch's own home (GROK-01, CODEX-01) is gone once the session ends."""
-    path = hook.get("transcript_path")
+    """RELAY-02: the record that holds the call: the subagent's own where the hook reports its parent's, as all of
+    Claude Code's do and Codex's SubagentStop. Links are resolved, since a launch's own home (GROK-01, CODEX-01) is
+    gone once the session ends."""
+    path = hook.get("agent_transcript_path") or hook.get("transcript_path")
     if not path:
         return None
     if hook.get("agent_id"):
@@ -109,7 +117,7 @@ class Relay:
         self.file = home / "events.jsonl"
         self.folder = home / "relay"
         # A Codex subagent's hooks name its own record but its parent's session, so each record keeps its own offset.
-        record = hook.get("transcript_path") if self.tool == "codex" else None
+        record = record_of(hook) if self.tool == "codex" else None
         self.state_file = self.folder / f"{Path(record).stem if record else self.session}.json"
         self.records = []
 
@@ -195,7 +203,7 @@ class Relay:
                 if item["type"] != "CommandExecution" or entry["payload"]["type"] != "item_completed":
                     continue
                 call, output = item["id"], item["aggregated_output"]
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if call not in calls and isinstance(output, str):
                 calls.append(call)
@@ -232,7 +240,7 @@ class Relay:
         """Whether a record is past an age; a line that can't be read is."""
         try:
             return json.loads(line)["time"] < stamp(self.now - age)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             return True
 
     def trim(self):

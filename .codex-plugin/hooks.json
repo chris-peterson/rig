@@ -44,6 +44,16 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/relay.py\" >/dev/null 2>&1 || true"
+          }
+        ]
+      }
     ]
   }
 }

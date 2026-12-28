@@ -1063,7 +1063,8 @@ forked session's record already held when the session started.
 > finished command's whole output to the record before the hook runs. It leaves
 > out the middle of an output past about 64 KB, so an event there isn't relayed.
 > A subagent's hooks carry its parent's session id but name the subagent's own
-> record, so how far the relay has read is kept for each record (Codex 0.172.0).
+> record, so how far the relay has read is kept for each record. A subagent ends
+> with a `SubagentStop` hook, never a `Stop` (Codex 0.172.0).
 
 #### `RELAY-09`
 The system shall let only the file's owner read the relay file, and shall append

@@ -96,6 +96,10 @@ class Claude(RelayCase):
             "codes.bridgeai.anchor/cr.created and more", "codes.bridgeai.tack/session.ended"])))
         self.assertEqual([(r["key"], r["body"]) for r in self.relayed()], [("codes.bridgeai.tack/session.ended", {})])
 
+    def test_relay_04_a_number_too_long_to_parse_in_time_is_skipped(self):
+        self.hook(self.claude_output('codes.bridgeai.a/b.c {"x":' + "9" * 5000 + "}\n" + PUSHED))
+        self.assertEqual(self.keys(), ["anchor/commit.pushed"])
+
     def test_relay_01_a_failed_command_and_stderr(self):
         self.hook(self.claude("PostToolUseFailure", error=f"Exit code 3\n{CREATED}"))
         self.hook(self.claude_output("", stderr=PUSHED))
@@ -226,10 +230,11 @@ class Codex(RelayCase):
     def test_relay_08_a_subagents_record_is_read_apart_from_its_parents(self):
         self.codex_ran("exec-parent", CREATED)
         self.hook(self.codex("Stop"), codex=True)
-        self.record = self.record.with_name("subagent.jsonl")
+        parent, self.record = self.record, self.record.with_name("subagent.jsonl")
         self.codex_ran("exec-sub", PUSHED)
         self.codex_ran("exec-long", "x" * 1000)
-        self.hook(self.codex("Stop"), codex=True)
+        self.hook(self.codex("SubagentStop", agent_id="a1", transcript_path=str(parent),
+                             agent_transcript_path=str(self.record)), codex=True)
         self.assertEqual([(r["call"], r["session"]) for r in self.relayed()], [("exec-parent", "c1"), ("exec-sub", "c1")])
 
     def test_relay_08_falls_back_to_the_hooks_output(self):
@@ -251,7 +256,7 @@ class Codex(RelayCase):
         commands = {event: [hook["command"] for group in groups for hook in group["hooks"]]
                     for event, groups in hooks["hooks"].items()}
         self.assertEqual({event for event, run in commands.items() if any("relay.py" in c for c in run)},
-                         {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"})
+                         {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"})
         self.assertTrue(any("launched.sh" in c for c in commands["SessionStart"]))
 
 
@@ -266,6 +271,12 @@ class File(RelayCase):
         self.hook(self.claude_output(PUSHED))
         self.assertEqual([r["key"] for r in self.relayed()], [kept, "codes.bridgeai.anchor/commit.pushed"])
         self.assertEqual(stat.S_IMODE(self.file.stat().st_mode), 0o600)
+
+    def test_relay_05_a_line_nested_too_deep_to_read_is_dropped(self):
+        self.file.parent.mkdir()
+        self.file.write_text('{"time":"' + ago(days=9) + '","body":' + "[" * 200000 + "]" * 200000 + "}\n")
+        self.hook(self.claude_output(PUSHED))
+        self.assertEqual(self.keys(), ["anchor/commit.pushed"])
 
     def test_relay_05_nothing_inside_seven_days_is_dropped(self):
         times = [ago(days=7, hours=12), ago(days=6, hours=23), ago(hours=1)]
